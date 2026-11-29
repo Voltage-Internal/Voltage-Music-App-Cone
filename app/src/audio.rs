@@ -11,6 +11,7 @@
 use std::fs::File;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -129,6 +130,8 @@ struct Engine {
     error: Option<String>,
     /// Incremented on every load; results with an older token are discarded.
     token: u64,
+    /// The same token, readable from loader threads so a retry stops once the user moves on.
+    live_token: Arc<AtomicU64>,
     loading: bool,
     /// Download buffer of the current online track, cancelled when it is replaced.
     stream_buf: Option<Arc<StreamBuffer>>,
@@ -156,6 +159,7 @@ impl Engine {
             repeat: Repeat::Off,
             error,
             token: 0,
+            live_token: Arc::new(AtomicU64::new(0)),
             loading: false,
             stream_buf: None,
             loaded_tx,
@@ -255,6 +259,7 @@ impl Engine {
         };
         self.drop_current();
         self.token += 1;
+        self.live_token.store(self.token, Ordering::Relaxed);
         self.index = Some(i);
         self.loading = true;
         self.error = None;
@@ -262,8 +267,9 @@ impl Engine {
         let token = self.token;
         let tx = self.loaded_tx.clone();
         let resolver = Arc::clone(&self.resolver);
+        let live = Arc::clone(&self.live_token);
         thread::spawn(move || {
-            let result = open(&item, &resolver);
+            let result = open_with_retries(&item, &resolver, || live.load(Ordering::Relaxed) == token);
             let _ = tx.send(Loaded { token, result });
         });
     }
@@ -323,6 +329,7 @@ impl Engine {
     fn stop(&mut self) {
         self.drop_current();
         self.token += 1; // invalidate any load in flight
+        self.live_token.store(self.token, Ordering::Relaxed);
         self.loading = false;
         self.index = None;
     }
@@ -358,6 +365,36 @@ impl Engine {
         st.repeat = self.repeat;
         st.error = self.error.clone();
     }
+}
+
+/// Tries an online song up to three times before giving up on it. A first attempt can fail
+/// for passing reasons (a yt-dlp hiccup, or YouTube refusing a stream URL on its first
+/// request), and skipping to the next song then looked like the player ignoring the click.
+/// Each retry drops the cached URL and looks it up afresh. `still_wanted` stops the retries
+/// once the user has moved on.
+fn open_with_retries(
+    item: &QueueItem,
+    resolver: &Resolver,
+    still_wanted: impl Fn() -> bool,
+) -> Result<(SymphSource, Option<Arc<StreamBuffer>>), String> {
+    let ItemSource::Online(id) = &item.source else { return open(item, resolver) };
+    let mut last = String::new();
+    for attempt in 0..3u64 {
+        if attempt > 0 {
+            if !still_wanted() {
+                break;
+            }
+            resolver.forget(id);
+            thread::sleep(Duration::from_millis(600 * attempt));
+        }
+        match open(item, resolver) {
+            Ok(v) => return Ok(v),
+            // Retrying won't help a song YouTube won't stream at all.
+            Err(e) if e.contains("age-restricted") || e.contains("isn't available") || e.contains("Invalid track") => return Err(e),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
 }
 
 /// Opens a queue item into a decodable source. Runs on a loader thread; may block.

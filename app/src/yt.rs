@@ -528,6 +528,13 @@ impl Resolver {
         cache.get(id).filter(|(_, at)| at.elapsed() < URL_TTL).map(|(u, _)| u.clone())
     }
 
+    /// Drops a cached stream URL, so the next lookup asks yt-dlp again.
+    pub fn forget(&self, video_id: &str) {
+        if let Ok(mut c) = self.cache.lock() {
+            c.remove(video_id);
+        }
+    }
+
     /// Resolves a video id to a direct AAC audio URL. Blocking: runs yt-dlp.
     pub fn resolve(&self, video_id: &str) -> Result<String, String> {
         self.resolve_with(video_id, true)
