@@ -3,34 +3,41 @@
 A desktop music player with accounts, customisable profiles, and listening rooms where
 friends hear the same track in sync. Written in Rust.
 
-Working name only. The app name, crate names and bundle identifier are trivial to change
-now and annoying to change later, so rename before the first build if you want something else.
+## Where the music comes from
 
-## The one rule that shapes everything: sync, don't serve
+Every copy of the app streams from YouTube Music itself. Nobody running Voltage hosts or
+relays music: there is no music server, and nothing is uploaded anywhere.
+
+- **Catalogue** (search, albums, artists, charts, lyrics) comes from rustypipe.
+- **Audio** comes from stream URLs that yt-dlp resolves, downloaded in ranged chunks and
+  decoded with symphonia while the download continues.
+- Your own files play alongside, from a folder you choose.
+
+This breaks YouTube's Terms of Service for every copy, and it needs maintenance when YouTube
+changes things (updating yt-dlp usually fixes it). That trade-off was made deliberately to give
+everyone the full catalogue without anyone hosting music.
+
+## The rule for rooms: sync, don't serve
 
 A listening room syncs **what** is playing and **where** in the track. It never sends audio
 from one person to another.
 
-Each client plays the track from its own library. The server broadcasts "track X, position
-2m14s, playing" and clients keep themselves aligned. If a friend doesn't have the track,
-their client says so instead of receiving it.
+The server broadcasts "YouTube track X, position 2m14s, playing" and each client streams that
+track itself and keeps aligned. For a local file, a client plays its own copy if it has one.
+Relaying audio from the host to guests would make the host a distributor; syncing ids does not.
 
-This matters because the alternative — streaming the host's music to guests — is distributing
-copyrighted works, with the installer's author on the hook. Where the bytes are stored
-(local disk, Cloudflare R2, anything else) does not change that; who receives them does.
-
-A personal R2 bucket holding your own library is a cloud locker and is fine. The same bucket
-serving your friends is not. So R2 is used for:
-
-- your own library, private to your account, so your music follows you between your machines
-- avatars, profile banners and cached cover art
+Cloudflare R2 is used only for avatars, profile banners and similar account images.
 
 ## Stack
 
 | Piece | Choice | Why |
 |---|---|---|
 | Desktop shell | Tauri 2 | Rust core, web UI, produces a real Windows installer |
-| Audio decode | `symphonia` | Pure Rust, handles MP3/FLAC/AAC/WAV/OGG |
+| Catalogue | `rustypipe` | Rust client for YouTube Music: search, albums, artists, charts, lyrics. GPL-3.0 |
+| Stream URLs | yt-dlp (separate process) | Keeps up with YouTube's player changes; rustypipe's extraction currently fails |
+| Downloads | `reqwest`, ranged 2 MB chunks | Single long requests are throttled to playback speed |
+| Throttling | `throttle.rs` | Gap + per-minute ceiling on everything that reaches YouTube |
+| Audio decode | `symphonia` (direct) | Handles AAC/MP3/FLAC/WAV/Vorbis; rodio's wrapper panics on fragmented MP4 |
 | Audio output | `rodio` | Plays decoded samples, handles device selection |
 | Tags | `lofty` | Reads ID3/Vorbis/MP4 tags and embedded art |
 | Server | `axum` + `tokio` | Rust, WebSockets for rooms |
@@ -90,8 +97,9 @@ profile. Images go to R2 with size and type limits enforced server-side.
 
 ## Build order
 
-1. Player: library scan, tags, playback, queue, controls
-2. Windows installer via Tauri
+1. Player: YouTube Music streaming, local library, playback, queue, controls (done)
+2. Windows installer via Tauri, bundling `yt-dlp.exe` and a small JavaScript runtime so friends
+   don't need to install anything else
 3. Accounts: server, database, register and login
 4. Rooms: WebSocket sync, join by code, reactions
 5. Profiles: avatars, banners, modules

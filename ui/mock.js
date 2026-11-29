@@ -1,96 +1,168 @@
 'use strict';
 // Design preview harness. When the UI is opened in a plain browser (no Tauri bridge), this
-// stands in for the Rust core with a fake library and simulated playback, so the interface
-// can be checked visually. Inside the real app `window.__TAURI__` exists and this does nothing.
+// stands in for the Rust core: a fake YouTube Music catalogue, a small fake local library and
+// simulated playback, so the interface can be checked visually. Inside the real app
+// `window.__TAURI__` exists and this file does nothing.
 (() => {
   if (window.__TAURI__) return;
 
   const palette = [
     ['#ff4d6d', '#3a0ca3'], ['#06d6a0', '#073b4c'], ['#ffd166', '#ef476f'], ['#4cc9f0', '#3a0ca3'],
     ['#f72585', '#7209b7'], ['#80ffdb', '#5390d9'], ['#fb8500', '#023047'], ['#e9c46a', '#264653'],
-    ['#c77dff', '#10002b'], ['#90e0ef', '#03045e'],
+    ['#c77dff', '#10002b'], ['#90e0ef', '#03045e'], ['#ff8fab', '#590d22'], ['#b5e48c', '#184e77'],
   ];
-  const art = (i, label) => {
+  const art = (i, label, round = false) => {
     const [a, b] = palette[i % palette.length];
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="400" height="400" fill="url(#g)"/><circle cx="${110 + i * 23 % 180}" cy="${130 + i * 37 % 150}" r="${70 + i * 11 % 60}" fill="#fff" fill-opacity=".18"/><rect x="${200 - i * 13 % 90}" y="${210 + i * 7 % 60}" width="160" height="160" rx="30" fill="#000" fill-opacity=".18" transform="rotate(${i * 17} 280 290)"/><text x="28" y="372" font-family="Segoe UI,Arial" font-size="30" font-weight="800" fill="#fff" fill-opacity=".9">${label}</text></svg>`;
+    const shape = round ? `<circle cx="200" cy="170" r="70" fill="#fff" fill-opacity=".85"/><path d="M80 400c10-90 60-140 120-140s110 50 120 140z" fill="#fff" fill-opacity=".85"/>` :
+      `<circle cx="${110 + i * 23 % 180}" cy="${130 + i * 37 % 150}" r="${70 + i * 11 % 60}" fill="#fff" fill-opacity=".18"/><rect x="${200 - i * 13 % 90}" y="${210 + i * 7 % 60}" width="160" height="160" rx="30" fill="#000" fill-opacity=".18" transform="rotate(${i * 17} 280 290)"/>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="400" height="400" fill="url(#g)"/>${shape}${label ? `<text x="28" y="372" font-family="Segoe UI,Arial" font-size="30" font-weight="800" fill="#fff" fill-opacity=".9">${label}</text>` : ''}</svg>`;
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   };
+  const banner = (i) => {
+    const [a, b] = palette[i % palette.length];
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 520"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="1280" height="520" fill="url(#g)"/><circle cx="900" cy="230" r="160" fill="#fff" fill-opacity=".2"/><circle cx="300" cy="380" r="240" fill="#000" fill-opacity=".15"/></svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  };
+  const vid = (n) => ('v' + n.toString(36).padStart(10, '0')).slice(0, 11);
 
+  // --- fake online catalogue ---------------------------------------------
   const spec = [
-    ['Neon Harbor', 'Glass Animals', 2024, ['Heat Signature', 'Tokyo Drift Club', 'Pink Static', 'Low Orbit', 'Saltwater Radio', 'Night Bus', 'Gravity Well', 'Afterglow']],
-    ['Paper Suns', 'Clairo Vale', 2023, ['Paper Suns', 'Cardigan Weather', 'Bloom', 'Quiet Hours', 'Postcards', 'Late Bloomer']],
-    ['UTOPIA', 'Travis Scott', 2023, ['HYAENA', 'THANK GOD', 'MODERN JAM', 'MY EYES', 'GOD\'S COUNTRY', 'SIRENS', 'MELTDOWN', 'FE!N', 'DELRESTO', 'I KNOW ?']],
-    ['Who Really Cares', 'TV Girl', 2016, ['Taking What\'s Not Yours', 'Song About Me', 'Cigarettes Out the Window', 'Not Allowed', 'Loving Machine', 'Heaven Is a Bedroom']],
-    ['After Hours', 'The Weeknd', 2020, ['Alone Again', 'Too Late', 'Hardest to Love', 'Scared to Live', 'Heartless', 'Blinding Lights', 'In Your Eyes', 'Save Your Tears', 'After Hours']],
-    ['Gemini Rights', 'Steve Lacy', 2022, ['Static', 'Helmet', 'Mercury', 'Buttons', 'Bad Habit', 'Amber', 'Sunshine', 'Cody Freestyle']],
-    ['AM', 'Arctic Monkeys', 2013, ['Do I Wanna Know?', 'R U Mine?', 'One for the Road', 'Arabella', 'I Want It All', 'No. 1 Party Anthem', 'Mad Sounds', '505']],
-    ['Die Lit', 'Playboi Carti', 2018, ['Long Time', 'R.I.P.', 'Lean 4 Real', 'Old Money', 'Love Hurts', 'Shoota', 'Right Now', 'Poke It Out']],
-    ['Demos & Bits', 'Unknown artist', null, ['idea 03', 'voice memo', 'loop final final']],
+    ['Family Matters', 'Skye Newman', 2025, 'single', ['Family Matters']],
+    ['After Hours', 'The Weeknd', 2020, 'album', ['Alone Again', 'Too Late', 'Hardest to Love', 'Scared to Live', 'Heartless', 'Blinding Lights', 'In Your Eyes', 'Save Your Tears', 'After Hours']],
+    ['UTOPIA', 'Travis Scott', 2023, 'album', ['HYAENA', 'THANK GOD', 'MODERN JAM', 'MY EYES', "GOD'S COUNTRY", 'SIRENS', 'MELTDOWN', 'FE!N']],
+    ['Who Really Cares', 'TV Girl', 2016, 'album', ["Taking What's Not Yours", 'Song About Me', 'Cigarettes Out the Window', 'Not Allowed', 'Loving Machine']],
+    ['Gemini Rights', 'Steve Lacy', 2022, 'album', ['Static', 'Helmet', 'Mercury', 'Buttons', 'Bad Habit', 'Amber']],
+    ['AM', 'Arctic Monkeys', 2013, 'album', ['Do I Wanna Know?', 'R U Mine?', 'One for the Road', 'Arabella', 'I Want It All', '505']],
+    ['Die Lit', 'Playboi Carti', 2018, 'album', ['Long Time', 'R.I.P.', 'Lean 4 Real', 'Old Money', 'Shoota']],
+    ['GNX', 'Kendrick Lamar', 2024, 'album', ['wacced out murals', 'squabble up', 'luther', 'man at the garden', 'tv off']],
+    ['Short n\' Sweet', 'Sabrina Carpenter', 2024, 'album', ['Taste', 'Please Please Please', 'Good Graces', 'Espresso', 'Juno']],
+    ['HIT ME HARD AND SOFT', 'Billie Eilish', 2024, 'album', ['SKINNY', 'LUNCH', 'CHIHIRO', 'BIRDS OF A FEATHER', 'WILDFLOWER']],
   ];
-
-  const tracks = [], albums = [], artMap = {};
-  spec.forEach(([title, artist, year, songs], ai) => {
-    const id = 'a' + String(ai).padStart(15, '0');
-    const hasArt = ai !== spec.length - 1;
-    if (hasArt) artMap[id] = art(ai, title.slice(0, 14));
-    const ids = [];
-    songs.forEach((song, si) => {
-      const tid = tracks.length;
-      const duration_ms = (128 + ((ai * 7 + si * 13) % 140)) * 1000;
-      tracks.push({ id: tid, path: `C:/Music/${artist}/${title}/${String(si + 1).padStart(2, '0')} ${song}.flac`, title: song, artist, album: title, album_id: id, track_no: si + 1, disc_no: 1, year, duration_ms });
-      ids.push(tid);
+  const yt = { tracks: [], albums: [], artists: new Map() };
+  let n = 1;
+  spec.forEach(([title, artist, year, kind, songs], ai) => {
+    const albumId = 'MPREb_' + String(ai).padStart(6, '0');
+    const artistId = 'UC' + artist.replace(/\W/g, '').slice(0, 10).padEnd(10, 'x');
+    if (!yt.artists.has(artistId)) yt.artists.set(artistId, { id: artistId, name: artist, avatar: art(ai + 3, '', true), subscribers: 1_200_000 + ai * 3_400_000, _i: ai });
+    const cover = art(ai, title.slice(0, 14));
+    const album = { id: albumId, title, artist, artist_id: artistId, year, cover, kind };
+    yt.albums.push(album);
+    album._tracks = songs.map((s, si) => {
+      const t = { id: vid(n++), title: s, artists: [{ id: artistId, name: artist }], artist, artist_id: artistId, album: title, album_id: albumId, duration_ms: (140 + ((ai * 7 + si * 13) % 120)) * 1000, cover, video: false };
+      yt.tracks.push(t);
+      return t;
     });
-    albums.push({ id, title, artist, year, track_ids: ids, duration_ms: ids.reduce((n, t) => n + tracks[t].duration_ms, 0), has_art: hasArt });
+  });
+  const mvid = { id: vid(n++), title: 'Family Matters in the Live Lounge', artists: [{ id: null, name: 'BBCRadio1VEVO' }], artist: 'BBCRadio1VEVO', artist_id: null, album: null, album_id: null, duration_ms: 210000, cover: art(10, ''), video: true };
+  yt.tracks.push(mvid);
+  const strip = ({ _tracks, _i, ...rest }) => rest;
+
+  const lrcText = `You've never worn these shoes
+So don't tell me how to walk
+Every Sunday at the table
+Nobody wants to talk
+
+Family matters, family matters
+Even when it's falling apart
+Family matters, family matters
+Hold the pieces of my heart`;
+
+  // --- fake local library --------------------------------------------------
+  const local = { tracks: [], albums: [] };
+  [['Demos & Bits', 'Unknown artist', null, ['idea 03', 'voice memo', 'loop final final']]].forEach(([title, artist, year, songs], ai) => {
+    const id = 'l' + String(ai).padStart(15, '0');
+    const ids = songs.map((s, si) => {
+      const tid = local.tracks.length;
+      local.tracks.push({ id: tid, path: `C:/Music/${artist}/${title}/${si + 1} ${s}.mp3`, title: s, artist, album: title, album_id: id, track_no: si + 1, disc_no: 1, year, duration_ms: 95000 + si * 31000 });
+      return tid;
+    });
+    local.albums.push({ id, title, artist, year, track_ids: ids, duration_ms: ids.reduce((s, t) => s + local.tracks[t].duration_ms, 0), has_art: false });
   });
 
-  const lrc = `[00:00.50]Late night, the city hums in neon
-[00:04.20]I keep your number like a secret
-[00:08.00]Every light turns green when you call
-[00:12.40]And I don't mind the wait at all
-[00:16.80]
-[00:18.00]So turn it up, turn it up
-[00:21.60]We're running out of night
-[00:25.20]Turn it up, turn it up
-[00:28.90]Hold on to the light
-[00:33.00]Hold on to the light
-[00:37.50]Low orbit, we don't come down
-[00:41.80]Static in the speakers now
-[00:46.00]If tomorrow never shows
-[00:50.20]At least we had tonight, you know`;
-
-  // --- simulated engine -----------------------------------------------------
-  const st = { queue: [], index: null, posAtStart: 0, startedAt: 0, playing: false, volume: 0.8, repeat: 'off' };
-  const dur = () => (st.index == null ? 0 : (tracks.find((t) => t.path === st.queue[st.index])?.duration_ms ?? 180000));
-  const pos = () => (st.index == null ? 0 : st.playing ? st.posAtStart + (Date.now() - st.startedAt) : st.posAtStart);
-  const load = (i) => { st.index = i; st.posAtStart = 0; st.startedAt = Date.now(); st.playing = true; };
+  // --- simulated engine ------------------------------------------------------
+  const durOf = (key) => {
+    if (key.startsWith('yt:')) return yt.tracks.find((t) => 'yt:' + t.id === key)?.duration_ms ?? 180000;
+    return local.tracks.find((t) => t.path === key)?.duration_ms ?? 120000;
+  };
+  const st = { queue: [], index: null, posAtStart: 0, startedAt: 0, playing: false, loadingUntil: 0, volume: 0.8, repeat: 'off' };
+  const key = (it) => (it.kind === 'yt' ? 'yt:' + it.id : it.id);
+  const loading = () => Date.now() < st.loadingUntil;
+  const pos = () => (st.index == null || loading() ? 0 : st.playing ? st.posAtStart + (Date.now() - Math.max(st.startedAt, st.loadingUntil)) : st.posAtStart);
+  const loadIdx = (i) => {
+    st.index = i; st.posAtStart = 0; st.startedAt = Date.now(); st.playing = true;
+    st.loadingUntil = st.queue[i]?.kind === 'yt' ? Date.now() + 900 : 0; // online songs take a moment
+  };
   const step = (d) => {
     if (st.index == null) return;
-    const n = st.index + d;
-    if (n >= 0 && n < st.queue.length) load(n);
-    else if (d > 0 && st.repeat === 'all') load(0);
+    const nx = st.index + d;
+    if (nx >= 0 && nx < st.queue.length) loadIdx(nx);
+    else if (d > 0 && st.repeat === 'all') loadIdx(0);
     else if (d > 0) { st.index = null; st.playing = false; }
-    else load(0);
+    else loadIdx(0);
   };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const commands = {
     default_music_dir: () => 'C:\\Users\\you\\Music',
-    scan_library: async () => { await new Promise((r) => setTimeout(r, 400)); return { tracks, albums }; },
-    lyrics: ({ path }) => (path.includes('Low Orbit') || path.includes('Blinding') ? { synced: true, text: lrc } : null),
-    play_queue: ({ paths, start }) => { st.queue = paths; load(start); },
-    enqueue: ({ paths }) => { st.queue.push(...paths); },
-    toggle: () => { if (st.index == null) return; if (st.playing) { st.posAtStart = pos(); st.playing = false; } else { st.startedAt = Date.now(); st.playing = true; } },
+    scan_library: async () => { await wait(300); return local; },
+    lyrics: () => null,
+    yt_status: () => null,
+    yt_home: async () => {
+      await wait(500);
+      const all = yt.tracks.filter((t) => !t.video);
+      return {
+        top_tracks: [...all].sort((a, b) => a.title.localeCompare(b.title)).slice(0, 14),
+        trending: all.filter((_, i) => i % 3 === 0).slice(0, 12),
+        artists: [...yt.artists.values()].map(strip),
+        new_albums: yt.albums.slice().reverse().map(strip),
+      };
+    },
+    yt_search: async ({ query }) => {
+      await wait(350);
+      const q = query.toLowerCase();
+      const hit = (s) => s.toLowerCase().includes(q);
+      return {
+        tracks: yt.tracks.filter((t) => hit(t.title) || hit(t.artist) || hit(t.album || '')).slice(0, 20),
+        albums: yt.albums.filter((a) => hit(a.title) || hit(a.artist)).map(strip),
+        artists: [...yt.artists.values()].filter((a) => hit(a.name)).map(strip),
+      };
+    },
+    yt_album: async ({ id }) => {
+      await wait(400);
+      const a = yt.albums.find((x) => x.id === id);
+      if (!a) throw new Error('YouTube Music: album not found');
+      return { album: strip(a), tracks: a._tracks, duration_ms: a._tracks.reduce((s, t) => s + t.duration_ms, 0) };
+    },
+    yt_artist: async ({ id }) => {
+      await wait(400);
+      const ar = yt.artists.get(id);
+      if (!ar) throw new Error('YouTube Music: artist not found');
+      const albums = yt.albums.filter((a) => a.artist_id === id);
+      return {
+        artist: strip(ar), banner: banner(ar._i), description: `${ar.name} is one of the artists in the design preview catalogue.\n\nIn the real app this is the artist bio from YouTube Music.`,
+        tracks: albums.flatMap((a) => a._tracks).slice(0, 10),
+        albums: albums.map(strip),
+        similar: [...yt.artists.values()].filter((x) => x.id !== id).slice(0, 8).map(strip),
+      };
+    },
+    yt_lyrics: async ({ id }) => { await wait(200); return yt.tracks.find((t) => t.id === id)?.title === 'Family Matters' ? lrcText : null; },
+    play_queue: ({ items, start }) => { st.queue = items; loadIdx(start); },
+    enqueue: ({ items }) => { st.queue.push(...items); },
+    toggle: () => { if (st.index == null || loading()) return; if (st.playing) { st.posAtStart = pos(); st.playing = false; } else { st.startedAt = Date.now(); st.playing = true; } },
     next: () => step(1),
-    prev: () => (pos() < 3000 ? step(-1) : load(st.index)),
+    prev: () => (pos() < 3000 ? step(-1) : loadIdx(st.index)),
     seek: ({ ms }) => { st.posAtStart = ms; st.startedAt = Date.now(); },
     set_volume: ({ volume }) => { st.volume = volume; },
     set_repeat: ({ repeat }) => { st.repeat = repeat; },
     stop: () => { st.index = null; st.playing = false; },
     playback_state: () => {
-      if (st.index != null && pos() >= dur()) { st.repeat === 'one' ? load(st.index) : step(1); }
+      const cur = st.index == null ? null : st.queue[st.index];
+      if (cur && !loading() && pos() >= durOf(key(cur))) { st.repeat === 'one' ? loadIdx(st.index) : step(1); }
+      const c = st.index == null ? null : st.queue[st.index];
       return {
-        playing: st.playing && st.index != null, index: st.index, current_path: st.index == null ? null : st.queue[st.index],
-        queue_len: st.queue.length, position_ms: Math.round(pos()), duration_ms: dur() || null,
-        volume: st.volume, repeat: st.repeat, error: null,
+        playing: st.playing && !!c && !loading(), loading: !!c && loading(), index: st.index,
+        current_key: c ? key(c) : null, queue_len: st.queue.length, position_ms: Math.round(pos()),
+        duration_ms: c && !loading() ? durOf(key(c)) : null, volume: st.volume, repeat: st.repeat, error: null,
       };
     },
   };
@@ -101,9 +173,9 @@
         if (!commands[cmd]) throw new Error(`mock: unknown command ${cmd}`);
         return commands[cmd](args);
       },
-      convertFileSrc: (id) => artMap[id] || '',
+      convertFileSrc: () => '',
     },
     window: { getCurrentWindow: () => ({ minimize() {}, toggleMaximize() {}, close() {} }) },
   };
-  console.info('[voltage] design preview mode: fake library, simulated playback');
+  console.info('[voltage] design preview mode: fake catalogue, simulated playback');
 })();

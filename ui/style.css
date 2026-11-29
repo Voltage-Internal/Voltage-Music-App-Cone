@@ -376,6 +376,52 @@ body.queue-open .content { right: 346px; }
 .search-hero .search-wrap svg { left: 16px; }
 .artist-chips { display: flex; gap: 8px; flex-wrap: wrap; }
 
+/* ---------- Online catalogue ---------- */
+.spinner {
+  display: inline-block; width: 18px; height: 18px; border-radius: 50%;
+  border: 2.5px solid rgba(0, 0, 0, 0.18); border-top-color: currentColor;
+  animation: spin 0.8s linear infinite;
+}
+.spinner.big { width: 28px; height: 28px; border-width: 3px; }
+.loading-block .spinner { border-color: rgba(255, 255, 255, 0.12); border-top-color: var(--accent); }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.loading-block { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 60px 20px; color: var(--muted); }
+
+.banner {
+  display: flex; gap: 10px; align-items: center; max-width: 760px;
+  padding: 12px 14px; margin: 0 0 18px; border-radius: 12px;
+  background: rgba(255, 180, 0, 0.1); border: 1px solid rgba(255, 180, 0, 0.3); color: #ffe6a3;
+}
+.banner svg { flex-shrink: 0; color: var(--accent); }
+
+.hint { margin-top: 22px; color: var(--muted); }
+.accent-link { color: var(--accent); }
+
+.tag {
+  display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 5px;
+  font-size: 10.5px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase;
+  background: var(--glass-strong); color: var(--muted); vertical-align: 2px;
+}
+
+.detail-text { min-width: 0; }
+
+.artist-hero {
+  position: relative; height: 300px; margin: 0 -28px 20px -18px; padding: 0 28px 26px 18px;
+  display: flex; align-items: flex-end;
+  background-size: cover; background-position: center 25%;
+  border-radius: 0 0 18px 18px; overflow: hidden;
+}
+.artist-hero::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(10,10,14,0) 30%, rgba(10,10,14,0.55) 70%, rgba(10,10,14,0.9) 100%);
+}
+.artist-hero-text { position: relative; z-index: 1; }
+.artist-hero .detail-title { font-size: 56px; text-shadow: 0 4px 30px rgba(0,0,0,0.5); }
+
+.about { max-width: 760px; color: var(--muted); line-height: 1.65; white-space: pre-line; user-select: text; }
+.settings-card .bad { color: #ffb4b4; }
+
 /* ---------- Menu + toast ---------- */
 .menu {
   position: fixed; z-index: 60; min-width: 190px; padding: 5px;

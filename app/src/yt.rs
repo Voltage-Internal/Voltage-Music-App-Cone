@@ -1,0 +1,667 @@
+//! YouTube Music: the online catalogue and audio streams.
+//!
+//! - Catalogue (search, albums, artists, charts, lyrics) comes from rustypipe.
+//! - Stream URLs come from yt-dlp. rustypipe's own stream extraction currently fails against
+//!   YouTube's player (its deobfuscator is out of date, and the iOS client is cut off after
+//!   about 2 MB without a PO token), while yt-dlp keeps pace with YouTube's changes.
+//!
+//! Every request goes through `throttle`, so heavy use does not get the user's IP rate-limited.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use rustypipe::client::RustyPipe;
+use rustypipe::model::{AlbumItem, ArtistId, ArtistItem, Thumbnail, TrackItem, TrackType};
+use serde::Serialize;
+
+use crate::media::StreamBuffer;
+use crate::throttle;
+
+// ---------------------------------------------------------------------------
+// Types sent to the UI
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ArtistRef {
+    pub id: Option<String>,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OnlineTrack {
+    /// YouTube video id.
+    pub id: String,
+    pub title: String,
+    pub artists: Vec<ArtistRef>,
+    /// Artist names joined for display.
+    pub artist: String,
+    pub artist_id: Option<String>,
+    pub album: Option<String>,
+    pub album_id: Option<String>,
+    pub duration_ms: u64,
+    pub cover: Option<String>,
+    /// A music video or upload rather than an album track.
+    pub video: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OnlineAlbum {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub artist_id: Option<String>,
+    pub year: Option<u16>,
+    pub cover: Option<String>,
+    /// "album", "single", "ep", ...
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OnlineArtist {
+    pub id: String,
+    pub name: String,
+    pub avatar: Option<String>,
+    pub subscribers: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SearchResults {
+    pub tracks: Vec<OnlineTrack>,
+    pub albums: Vec<OnlineAlbum>,
+    pub artists: Vec<OnlineArtist>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AlbumDetail {
+    pub album: OnlineAlbum,
+    pub tracks: Vec<OnlineTrack>,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ArtistDetail {
+    pub artist: OnlineArtist,
+    pub banner: Option<String>,
+    pub description: Option<String>,
+    pub tracks: Vec<OnlineTrack>,
+    pub albums: Vec<OnlineAlbum>,
+    pub similar: Vec<OnlineArtist>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Home {
+    pub top_tracks: Vec<OnlineTrack>,
+    pub trending: Vec<OnlineTrack>,
+    pub artists: Vec<OnlineArtist>,
+    pub new_albums: Vec<OnlineAlbum>,
+}
+
+// ---------------------------------------------------------------------------
+// Conversions
+// ---------------------------------------------------------------------------
+
+/// Picks the thumbnail nearest `want` pixels wide, and asks Google's image server for exactly
+/// that size when the URL allows it (`...=w120-h120-l90-rj` becomes `=w544-h544-l90-rj`).
+fn thumb(list: &[Thumbnail], want: u32) -> Option<String> {
+    let best = list.iter().min_by_key(|t| {
+        let d = t.width as i64 - want as i64;
+        // Prefer images at least as big as wanted; a small one would look blurry.
+        if d < 0 { (-d) * 4 } else { d }
+    })?;
+    Some(resize_google_image(&best.url, want))
+}
+
+/// Google image URLs carry their size in the last `=` segment; rewrite it to `want` pixels.
+/// Other URLs are returned unchanged.
+fn resize_google_image(url: &str, want: u32) -> String {
+    if url.contains("googleusercontent.com") || url.contains("ggpht.com") {
+        if let Some(eq) = url.rfind('=') {
+            let params = &url[eq + 1..];
+            if let Some(rest) = params.strip_prefix('w') {
+                if let Some(h) = rest.find("-h") {
+                    let after_h = &rest[h + 2..];
+                    let digits = after_h.bytes().take_while(u8::is_ascii_digit).count();
+                    if h > 0 && digits > 0 {
+                        return format!("{}=w{want}-h{want}{}", &url[..eq], &after_h[digits..]);
+                    }
+                }
+            }
+        }
+    }
+    url.to_string()
+}
+
+fn artists(list: &[ArtistId]) -> (Vec<ArtistRef>, String) {
+    let refs: Vec<ArtistRef> = list.iter().map(|a| ArtistRef { id: a.id.clone(), name: a.name.clone() }).collect();
+    let joined = refs.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ");
+    (refs, if joined.is_empty() { "Unknown artist".into() } else { joined })
+}
+
+fn track(t: &TrackItem, fallback_cover: Option<&str>, fallback_album: Option<(&str, &str)>) -> OnlineTrack {
+    let (refs, joined) = artists(&t.artists);
+    let (album, album_id) = match (&t.album, fallback_album) {
+        (Some(a), _) => (Some(a.name.clone()), Some(a.id.clone())),
+        (None, Some((id, name))) => (Some(name.to_string()), Some(id.to_string())),
+        (None, None) => (None, None),
+    };
+    OnlineTrack {
+        id: t.id.clone(),
+        title: t.name.clone(),
+        artist_id: t.artist_id.clone().or_else(|| refs.iter().find_map(|a| a.id.clone())),
+        artists: refs,
+        artist: joined,
+        album,
+        album_id,
+        duration_ms: t.duration.map(|s| s as u64 * 1000).unwrap_or(0),
+        cover: thumb(&t.cover, 544).or_else(|| fallback_cover.map(str::to_string)),
+        video: t.track_type != TrackType::Track,
+    }
+}
+
+fn album(a: &AlbumItem) -> OnlineAlbum {
+    let (_, joined) = artists(&a.artists);
+    OnlineAlbum {
+        id: a.id.clone(),
+        title: a.name.clone(),
+        artist: joined,
+        artist_id: a.artist_id.clone().or_else(|| a.artists.iter().find_map(|x| x.id.clone())),
+        year: a.year,
+        cover: thumb(&a.cover, 544),
+        kind: format!("{:?}", a.album_type).to_lowercase(),
+    }
+}
+
+fn artist(a: &ArtistItem) -> OnlineArtist {
+    OnlineArtist { id: a.id.clone(), name: a.name.clone(), avatar: thumb(&a.avatar, 400), subscribers: a.subscriber_count }
+}
+
+fn err(e: impl std::fmt::Display) -> String {
+    let s = e.to_string();
+    if s.contains("error sending request") || s.contains("dns") || s.contains("connect") {
+        "Can't reach YouTube Music. Check your internet connection.".into()
+    } else {
+        format!("YouTube Music: {s}")
+    }
+}
+
+/// YouTube ids are short base64url strings. Anything else is rejected before it reaches a
+/// URL or, for video ids, a yt-dlp command line.
+pub fn valid_id(id: &str, min: usize, max: usize) -> bool {
+    (min..=max).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+// ---------------------------------------------------------------------------
+// Catalogue
+// ---------------------------------------------------------------------------
+
+pub struct Catalogue {
+    rp: RustyPipe,
+    home: Mutex<Option<(Instant, Home)>>,
+}
+
+const HOME_TTL: Duration = Duration::from_secs(30 * 60);
+
+impl Catalogue {
+    pub fn new(storage: &Path) -> Self {
+        let _ = std::fs::create_dir_all(storage);
+        let rp = RustyPipe::builder()
+            .storage_dir(storage)
+            .timeout(Duration::from_secs(15))
+            .build()
+            .unwrap_or_else(|_| RustyPipe::new());
+        Self { rp, home: Mutex::new(None) }
+    }
+
+    pub async fn search(&self, q: &str) -> Result<SearchResults, String> {
+        let q = q.trim();
+        if q.is_empty() {
+            return Ok(SearchResults { tracks: vec![], albums: vec![], artists: vec![] });
+        }
+        let query = self.rp.query();
+        let tracks = async {
+            throttle::CATALOGUE.wait().await.map_err(err)?;
+            query.music_search_tracks(q).await.map_err(err)
+        };
+        let albums = async {
+            throttle::CATALOGUE.wait().await.map_err(err)?;
+            query.music_search_albums(q).await.map_err(err)
+        };
+        let artists_q = async {
+            throttle::CATALOGUE.wait().await.map_err(err)?;
+            query.music_search_artists(q).await.map_err(err)
+        };
+        let (t, a, ar) = tokio::join!(tracks, albums, artists_q);
+        // One section failing should not blank the whole page; only fail if all three did.
+        if let (Err(e), Err(_), Err(_)) = (&t, &a, &ar) {
+            return Err(e.clone());
+        }
+        Ok(SearchResults {
+            tracks: t.map(|r| r.items.items.iter().take(20).map(|x| track(x, None, None)).collect()).unwrap_or_default(),
+            albums: a.map(|r| r.items.items.iter().take(16).map(album).collect()).unwrap_or_default(),
+            artists: ar.map(|r| r.items.items.iter().take(12).map(artist).collect()).unwrap_or_default(),
+        })
+    }
+
+    pub async fn album(&self, id: &str) -> Result<AlbumDetail, String> {
+        if !valid_id(id, 5, 64) {
+            return Err("Invalid album id".into());
+        }
+        throttle::CATALOGUE.wait().await.map_err(err)?;
+        let a = self.rp.query().music_album(id).await.map_err(err)?;
+        let cover = thumb(&a.cover, 544);
+        let (_, joined) = artists(&a.artists);
+        let tracks: Vec<OnlineTrack> = a
+            .tracks
+            .iter()
+            .map(|t| track(t, cover.as_deref(), Some((a.id.as_str(), a.name.as_str()))))
+            .collect();
+        Ok(AlbumDetail {
+            duration_ms: tracks.iter().map(|t| t.duration_ms).sum(),
+            album: OnlineAlbum {
+                id: a.id.clone(),
+                title: a.name.clone(),
+                artist: joined,
+                artist_id: a.artist_id.clone().or_else(|| a.artists.iter().find_map(|x| x.id.clone())),
+                year: a.year,
+                cover,
+                kind: format!("{:?}", a.album_type).to_lowercase(),
+            },
+            tracks,
+        })
+    }
+
+    pub async fn artist(&self, id: &str) -> Result<ArtistDetail, String> {
+        if !valid_id(id, 5, 64) {
+            return Err("Invalid artist id".into());
+        }
+        throttle::CATALOGUE.wait().await.map_err(err)?;
+        let a = self.rp.query().music_artist(id, false).await.map_err(err)?;
+        let banner = thumb(&a.header_image, 1280);
+        Ok(ArtistDetail {
+            artist: OnlineArtist {
+                id: a.id.clone(),
+                name: a.name.clone(),
+                avatar: thumb(&a.header_image, 400),
+                subscribers: a.subscriber_count,
+            },
+            banner,
+            description: a.description.clone(),
+            tracks: a.tracks.iter().take(20).map(|t| track(t, None, None)).collect(),
+            albums: a.albums.iter().map(album).collect(),
+            similar: a.similar_artists.iter().map(artist).collect(),
+        })
+    }
+
+    pub async fn home(&self) -> Result<Home, String> {
+        if let Some((at, h)) = self.home.lock().ok().and_then(|g| g.clone()) {
+            if at.elapsed() < HOME_TTL {
+                return Ok(h);
+            }
+        }
+        let query = self.rp.query();
+        let charts = async {
+            throttle::CATALOGUE.wait().await.map_err(err)?;
+            query.music_charts(None).await.map_err(err)
+        };
+        let new = async {
+            throttle::CATALOGUE.wait().await.map_err(err)?;
+            query.music_new_albums().await.map_err(err)
+        };
+        let (charts, new) = tokio::join!(charts, new);
+        if let (Err(e), Err(_)) = (&charts, &new) {
+            return Err(e.clone());
+        }
+        let (top_tracks, trending, artists_list) = match &charts {
+            Ok(c) => (
+                c.top_tracks.iter().take(30).map(|t| track(t, None, None)).collect(),
+                c.trending_tracks.iter().take(20).map(|t| track(t, None, None)).collect(),
+                c.artists.iter().take(16).map(artist).collect(),
+            ),
+            Err(_) => (vec![], vec![], vec![]),
+        };
+        let home = Home {
+            top_tracks,
+            trending,
+            artists: artists_list,
+            new_albums: new.map(|v| v.iter().take(20).map(album).collect()).unwrap_or_default(),
+        };
+        if let Ok(mut g) = self.home.lock() {
+            *g = Some((Instant::now(), home.clone()));
+        }
+        Ok(home)
+    }
+
+    /// Plain-text lyrics from YouTube Music, when it has them.
+    pub async fn lyrics(&self, video_id: &str) -> Result<Option<String>, String> {
+        if !valid_id(video_id, 11, 11) {
+            return Err("Invalid track id".into());
+        }
+        throttle::CATALOGUE.wait().await.map_err(err)?;
+        let details = self.rp.query().music_details(video_id).await.map_err(err)?;
+        let Some(lyrics_id) = details.lyrics_id else { return Ok(None) };
+        throttle::CATALOGUE.wait().await.map_err(err)?;
+        match self.rp.query().music_lyrics(&lyrics_id).await {
+            Ok(l) if !l.body.trim().is_empty() => Ok(Some(l.body)),
+            Ok(_) => Ok(None),
+            // "No lyrics" comes back as an error from YouTube; treat it as none.
+            Err(_) => Ok(None),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Streams (yt-dlp)
+// ---------------------------------------------------------------------------
+
+/// How yt-dlp is launched on this machine.
+#[derive(Clone, Debug)]
+struct Runner {
+    program: PathBuf,
+    prefix: Vec<String>,
+    js_runtime: Option<String>,
+}
+
+/// Stream URLs stay valid for about six hours; reuse them well inside that.
+const URL_TTL: Duration = Duration::from_secs(4 * 3600);
+
+pub struct Resolver {
+    runner: Option<Runner>,
+    cache: Mutex<HashMap<String, (String, Instant)>>,
+    http: reqwest::Client,
+}
+
+#[cfg(windows)]
+fn no_window(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+#[cfg(not(windows))]
+fn no_window(_: &mut Command) {}
+
+fn runs(program: &Path, args: &[&str]) -> bool {
+    let mut c = Command::new(program);
+    c.args(args);
+    no_window(&mut c);
+    c.output().map(|o| o.status.success()).unwrap_or(false)
+}
+
+impl Resolver {
+    pub fn new() -> Self {
+        Self {
+            runner: Self::detect(),
+            cache: Mutex::new(HashMap::new()),
+            http: reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .build()
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Looks for yt-dlp: bundled next to the app first, then on PATH, then as a Python module.
+    fn detect() -> Option<Runner> {
+        let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+
+        let mut program_prefix: Option<(PathBuf, Vec<String>)> = None;
+        if let Some(dir) = &exe_dir {
+            let bundled = dir.join(if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" });
+            if bundled.is_file() {
+                program_prefix = Some((bundled, vec![]));
+            }
+        }
+        if program_prefix.is_none() && runs(Path::new("yt-dlp"), &["--version"]) {
+            program_prefix = Some((PathBuf::from("yt-dlp"), vec![]));
+        }
+        if program_prefix.is_none() {
+            for py in ["python3", "python", "py"] {
+                if runs(Path::new(py), &["-m", "yt_dlp", "--version"]) {
+                    program_prefix = Some((PathBuf::from(py), vec!["-m".into(), "yt_dlp".into()]));
+                    break;
+                }
+            }
+        }
+        let (program, prefix) = program_prefix?;
+
+        // yt-dlp needs a JavaScript runtime to solve YouTube's player challenges. Deno is used
+        // automatically when present; Node and a bundled QuickJS have to be named.
+        let js_runtime = if runs(Path::new("deno"), &["--version"]) {
+            None
+        } else if runs(Path::new("node"), &["--version"]) {
+            Some("node".into())
+        } else {
+            exe_dir
+                .map(|d| d.join(if cfg!(windows) { "qjs.exe" } else { "qjs" }))
+                .filter(|p| p.is_file())
+                .map(|p| format!("quickjs:{}", p.display()))
+        };
+
+        Some(Runner { program, prefix, js_runtime })
+    }
+
+    pub fn available(&self) -> Result<(), String> {
+        match &self.runner {
+            Some(_) => Ok(()),
+            None => Err("Streaming needs yt-dlp. Install it (winget install yt-dlp) and restart Voltage.".into()),
+        }
+    }
+
+    fn cached(&self, id: &str) -> Option<String> {
+        let cache = self.cache.lock().ok()?;
+        cache.get(id).filter(|(_, at)| at.elapsed() < URL_TTL).map(|(u, _)| u.clone())
+    }
+
+    /// Resolves a video id to a direct AAC audio URL. Blocking: runs yt-dlp.
+    pub fn resolve(&self, video_id: &str) -> Result<String, String> {
+        if !valid_id(video_id, 11, 11) {
+            return Err("Invalid track id".into());
+        }
+        if let Some(url) = self.cached(video_id) {
+            return Ok(url);
+        }
+        let runner = self.runner.as_ref().ok_or_else(|| self.available().unwrap_err())?;
+        throttle::STREAMS.wait_blocking().map_err(|e| e.to_string())?;
+
+        let mut cmd = Command::new(&runner.program);
+        cmd.args(&runner.prefix);
+        // AAC in M4A only: the decoder has no Opus support, and YouTube always offers AAC.
+        cmd.args(["-f", "bestaudio[ext=m4a][acodec^=mp4a]/bestaudio[acodec^=mp4a]"]);
+        cmd.args(["--no-warnings", "--no-playlist", "--no-progress", "--get-url"]);
+        if let Some(js) = &runner.js_runtime {
+            cmd.args(["--js-runtimes", js]);
+        }
+        cmd.arg(format!("https://music.youtube.com/watch?v={video_id}"));
+        no_window(&mut cmd);
+
+        let out = cmd.output().map_err(|e| format!("Couldn't run yt-dlp: {e}"))?;
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let url = stdout.lines().map(str::trim).find(|l| l.starts_with("https://")).map(str::to_string);
+        match url {
+            Some(u) => {
+                if let Ok(mut c) = self.cache.lock() {
+                    c.insert(video_id.to_string(), (u.clone(), Instant::now()));
+                }
+                Ok(u)
+            }
+            None => {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                let line = stderr.lines().rev().find(|l| l.contains("ERROR")).unwrap_or("no stream URL returned").trim();
+                let line = line.trim_start_matches("ERROR:").trim();
+                Err(if line.contains("Sign in") || line.contains("age") {
+                    "This song is age-restricted on YouTube and can't be streamed.".into()
+                } else if line.contains("unavailable") || line.contains("Private") {
+                    "This song isn't available on YouTube.".into()
+                } else {
+                    format!("Couldn't get the stream: {line}")
+                })
+            }
+        }
+    }
+
+    /// Resolves in the background so the next song starts without the yt-dlp delay.
+    pub fn prefetch(self: &Arc<Self>, video_id: String) {
+        if self.runner.is_none() || self.cached(&video_id).is_some() {
+            return;
+        }
+        let me = Arc::clone(self);
+        std::thread::spawn(move || {
+            let _ = me.resolve(&video_id);
+        });
+    }
+
+    /// Starts downloading `url` into a buffer that playback can read from immediately.
+    ///
+    /// Downloads in ranged chunks: YouTube throttles one long request to roughly playback
+    /// speed (a 3 MB song took 90 seconds), but serves each range request at full speed.
+    pub fn download(&self, url: String) -> Arc<StreamBuffer> {
+        let buf = StreamBuffer::new();
+        let out = Arc::clone(&buf);
+        let http = self.http.clone();
+        tauri::async_runtime::spawn(async move {
+            let result = download_ranged(&http, &url, &out).await;
+            out.finish(result.err());
+        });
+        buf
+    }
+}
+
+/// Range size per request. yt-dlp uses 10 MB; smaller chunks get the first bytes sooner.
+const CHUNK: u64 = 2 * 1024 * 1024;
+
+async fn download_ranged(http: &reqwest::Client, url: &str, out: &StreamBuffer) -> Result<(), String> {
+    let mut pos: u64 = 0;
+    let mut total: Option<u64> = None;
+    loop {
+        let end = match total {
+            Some(t) if pos >= t => return Ok(()),
+            Some(t) => (pos + CHUNK).min(t) - 1,
+            None => pos + CHUNK - 1,
+        };
+
+        // A dropped connection on one chunk is retried before giving up on the song.
+        let mut attempt = 0;
+        let mut resp = loop {
+            attempt += 1;
+            let r = http
+                .get(url)
+                .header(reqwest::header::RANGE, format!("bytes={pos}-{end}"))
+                .send()
+                .await
+                .and_then(|r| r.error_for_status());
+            match r {
+                Ok(r) => break r,
+                Err(e) if attempt < 3 => {
+                    tokio::time::sleep(Duration::from_millis(400 * attempt)).await;
+                    let _ = e;
+                }
+                Err(e) => return Err(format!("Download failed: {e}")),
+            }
+        };
+
+        let ranged = resp.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+        if total.is_none() {
+            total = if ranged {
+                // "Content-Range: bytes 0-2097151/4084914"
+                resp.headers()
+                    .get(reqwest::header::CONTENT_RANGE)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.rsplit('/').next())
+                    .and_then(|t| t.parse().ok())
+            } else {
+                resp.content_length()
+            };
+            if let Some(t) = total {
+                out.set_total(t);
+            }
+        }
+
+        let mut got: u64 = 0;
+        while let Some(bytes) = resp.chunk().await.map_err(|e| format!("Connection dropped: {e}"))? {
+            if !out.push(&bytes) {
+                return Ok(()); // skipped: stop downloading
+            }
+            got += bytes.len() as u64;
+        }
+        pos += got;
+
+        if !ranged {
+            return Ok(()); // the server ignored the range and sent the whole file
+        }
+        if got == 0 {
+            return if total.is_some_and(|t| pos >= t) { Ok(()) } else { Err("Stream ended early".into()) };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rewrites_google_thumbnail_size() {
+        assert_eq!(
+            resize_google_image("https://lh3.googleusercontent.com/abc=w120-h120-l90-rj", 544),
+            "https://lh3.googleusercontent.com/abc=w544-h544-l90-rj"
+        );
+    }
+
+    #[test]
+    fn leaves_other_thumbnails_alone() {
+        let u = "https://i.ytimg.com/vi/x/hqdefault.jpg";
+        assert_eq!(resize_google_image(u, 544), u);
+        // A Google URL without a size segment is also left alone.
+        let g = "https://lh3.googleusercontent.com/abc";
+        assert_eq!(resize_google_image(g, 544), g);
+    }
+
+    /// Full path through the app's own code: search, yt-dlp lookup, progressive download,
+    /// decode, seek. Hits the network, so it only runs with `cargo test -- --ignored`.
+    #[test]
+    #[ignore = "network: talks to YouTube Music"]
+    fn end_to_end_stream() {
+        use rodio::Source;
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let cat = Catalogue::new(&std::env::temp_dir().join("voltage-test"));
+
+        let t0 = Instant::now();
+        let res = rt.block_on(cat.search("Skye Newman Family Matters")).unwrap();
+        println!("search: {} tracks, {} albums, {} artists in {:?}", res.tracks.len(), res.albums.len(), res.artists.len(), t0.elapsed());
+        let track = res.tracks.first().expect("a track result");
+        println!("first: {} — {} ({} ms) cover={}", track.title, track.artist, track.duration_ms, track.cover.is_some());
+
+        let resolver = Resolver::new();
+        resolver.available().unwrap();
+        let t1 = Instant::now();
+        let url = resolver.resolve(&track.id).unwrap();
+        println!("resolve: {:?}", t1.elapsed());
+
+        let _guard = rt.enter(); // download() spawns onto the async runtime
+        let t2 = Instant::now();
+        let buf = resolver.download(url);
+        let mut src = crate::media::SymphSource::new(Box::new(crate::media::StreamReader::new(buf)), Some("m4a")).unwrap();
+        println!("first audio after {:?}: {} Hz, {} ch, duration {:?}", t2.elapsed(), src.sample_rate(), src.channels(), src.total_duration());
+
+        let three_secs = src.sample_rate() as usize * src.channels() as usize * 3;
+        let peak = src.by_ref().take(three_secs).fold(0f32, |m, s| m.max(s.abs()));
+        assert!(peak > 0.01, "decoded audio is silent");
+
+        src.try_seek(Duration::from_secs(60)).unwrap();
+        assert!(src.next().is_some(), "nothing after seeking to 1:00");
+        println!("decode + seek ok, peak {peak:.2}");
+
+        let t3 = Instant::now();
+        let again = resolver.resolve(&track.id).unwrap();
+        assert!(!again.is_empty());
+        println!("cached resolve: {:?}", t3.elapsed());
+    }
+
+    #[test]
+    fn rejects_injection_in_ids() {
+        assert!(valid_id("kPa7bsKwL-c", 11, 11));
+        assert!(!valid_id("--exec=calc", 11, 11));
+        assert!(!valid_id("abc def ghi", 11, 11));
+        assert!(!valid_id("short", 11, 11));
+    }
+}
