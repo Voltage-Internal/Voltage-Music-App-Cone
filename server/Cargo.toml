@@ -4,6 +4,13 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "voltage-server"
+path = "src/main.rs"
+
 [dependencies]
 voltage-shared = { path = "../shared" }
 anyhow.workspace = true
@@ -12,3 +19,14 @@ serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+axum = "0.8"
+# SQLite compiled in, so the server is one self-contained binary.
+rusqlite = { version = "0.32", features = ["bundled"] }
+argon2 = "0.5"
+rand = "0.8"
+sha2 = "0.10"
+base64 = "0.22"
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "default-tls"] }
+tempfile = "3"

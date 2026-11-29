@@ -24,8 +24,12 @@
       <button class="rail-btn" data-view="home" title="Home" aria-label="Home"></button>
       <button class="rail-btn" data-view="search" title="Search" aria-label="Search"></button>
       <button class="rail-btn" data-view="library" title="Library" aria-label="Library"></button>
+      <button class="rail-btn" data-view="friends" title="Friends" aria-label="Friends"><span class="rail-dot" id="rail-friends-dot" hidden></span></button>
     </div>
-    <button class="rail-btn rail-settings" data-view="settings" title="Settings" aria-label="Settings"></button>
+    <div class="rail-bottom">
+      <button class="rail-btn rail-account" id="rail-account" title="Sign in" aria-label="Sign in"></button>
+      <button class="rail-btn" data-view="settings" title="Settings" aria-label="Settings"></button>
+    </div>
   </nav>
 
   <main class="content" id="view" tabindex="-1"></main>
@@ -104,8 +108,10 @@
 
   <div class="menu" id="menu" hidden role="menu"></div>
   <div class="toast" id="toast" hidden></div>
+  <div class="modal-backdrop" id="modal" hidden></div>
 
   <script src="mock.js"></script>
+  <script src="account.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

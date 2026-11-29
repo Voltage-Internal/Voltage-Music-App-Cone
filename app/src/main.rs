@@ -1,6 +1,7 @@
 // Hide the console window in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod account;
 mod audio;
 mod library;
 mod media;
@@ -13,11 +14,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use account::Account;
 use audio::{Audio, AudioCmd, ItemSource, PlaybackState, QueueItem, Repeat};
+use base64::Engine;
 use library::{ArtSource, Library, Lyrics};
 use serde::Deserialize;
 use tauri::http::{Response, StatusCode};
 use tauri::{Manager, State};
+use voltage_shared::{FriendsList, LoginRequest, NowPlayingTrack, Profile, ProfileUpdate, RegisterRequest};
 use yt::{AlbumDetail, ArtistDetail, Catalogue, Home, Resolver, SearchResults};
 
 /// Album id -> where its cover lives. Filled by each scan, read by the `voltage://` protocol.
@@ -83,6 +87,12 @@ fn yt_status(resolver: State<'_, Arc<Resolver>>) -> Result<(), String> {
     resolver.available()
 }
 
+/// Called when the user hovers a song: look its stream up early, if there is spare budget.
+#[tauri::command]
+fn yt_prefetch(resolver: State<'_, Arc<Resolver>>, id: String) {
+    resolver.prefetch(id);
+}
+
 #[tauri::command]
 async fn yt_home(cat: State<'_, Arc<Catalogue>>) -> Result<Home, String> {
     cat.home().await
@@ -109,6 +119,81 @@ async fn yt_artist(cat: State<'_, Arc<Catalogue>>, id: String) -> Result<ArtistD
 #[tauri::command]
 async fn yt_lyrics(cat: State<'_, Arc<Catalogue>>, id: String) -> Result<Option<String>, String> {
     cat.lyrics(&id).await
+}
+
+// ---------------------------------------------------------------------------
+// Accounts
+// ---------------------------------------------------------------------------
+
+type Acct<'a> = State<'a, Arc<Account>>;
+
+/// The configured server address (or the one baked into this build) and whether a session is stored.
+#[tauri::command]
+fn account_server(acct: Acct<'_>) -> (Option<String>, bool) {
+    (acct.server(), acct.signed_in())
+}
+
+#[tauri::command]
+fn account_set_server(acct: Acct<'_>, url: String) -> Result<(), String> {
+    acct.set_server(&url)
+}
+
+#[tauri::command]
+async fn account_me(acct: Acct<'_>) -> Result<Option<Profile>, String> {
+    acct.me().await
+}
+
+#[tauri::command]
+async fn account_register(acct: Acct<'_>, username: String, password: String, display_name: Option<String>) -> Result<Profile, String> {
+    acct.register(RegisterRequest { username, password, display_name }).await
+}
+
+#[tauri::command]
+async fn account_login(acct: Acct<'_>, username: String, password: String) -> Result<Profile, String> {
+    acct.login(LoginRequest { username, password }).await
+}
+
+#[tauri::command]
+async fn account_logout(acct: Acct<'_>) -> Result<(), String> {
+    acct.logout().await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn account_update(acct: Acct<'_>, update: ProfileUpdate) -> Result<Profile, String> {
+    acct.update(update).await
+}
+
+/// `data` is the image file as base64, read by the page from a file picker.
+#[tauri::command]
+async fn account_upload(acct: Acct<'_>, slot: String, data: String) -> Result<Profile, String> {
+    if data.len() > 12 * 1024 * 1024 {
+        return Err("That image is too big.".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.as_bytes())
+        .map_err(|_| "Couldn't read that image.".to_string())?;
+    acct.upload(&slot, bytes).await
+}
+
+#[tauri::command]
+async fn account_profile(acct: Acct<'_>, username: String) -> Result<Profile, String> {
+    acct.profile(&username).await
+}
+
+#[tauri::command]
+async fn account_friends(acct: Acct<'_>) -> Result<FriendsList, String> {
+    acct.friends().await
+}
+
+#[tauri::command]
+async fn account_friend(acct: Acct<'_>, username: String, add: bool) -> Result<Profile, String> {
+    acct.friend(&username, add).await
+}
+
+#[tauri::command]
+async fn account_now_playing(acct: Acct<'_>, track: Option<NowPlayingTrack>) -> Result<(), String> {
+    acct.now_playing(track).await
 }
 
 // ---------------------------------------------------------------------------
@@ -180,16 +265,37 @@ fn main() {
         .unwrap_or_else(std::env::temp_dir)
         .join("VoltagePlayer");
     let catalogue = Arc::new(Catalogue::new(&storage));
+    resolver.auto_update(&storage);
 
     tauri::Builder::default()
         .manage(Audio::spawn(Arc::clone(&resolver)))
         .manage(resolver)
         .manage(catalogue)
         .manage(Covers::default())
-        // Local cover art: `voltage://localhost/<album id>` (http://voltage.localhost/<id> on
-        // Windows). Lookups go through album ids only, so the page cannot request arbitrary files.
+        .manage(Arc::new(Account::new()))
+        // `voltage://localhost/<album id>` serves local cover art (http://voltage.localhost/... on
+        // Windows), and `.../img/<name>` serves avatars and banners fetched from the account
+        // server. Lookups go through ids and validated names only, so the page can't use this to
+        // read arbitrary files or reach arbitrary URLs.
         .register_asynchronous_uri_scheme_protocol("voltage", |ctx, request, responder| {
-            let album_id = request.uri().path().trim_start_matches('/').to_string();
+            let path = request.uri().path().trim_start_matches('/').to_string();
+            if let Some(name) = path.strip_prefix("img/") {
+                let name = name.to_string();
+                let acct = Arc::clone(&ctx.app_handle().state::<Arc<Account>>());
+                tauri::async_runtime::spawn(async move {
+                    let response = match acct.image(&name).await {
+                        Some((bytes, mime)) => Response::builder()
+                            .header("Content-Type", mime)
+                            .header("Cache-Control", "max-age=31536000, immutable")
+                            .body(Cow::Owned(bytes))
+                            .expect("image response"),
+                        None => not_found(),
+                    };
+                    responder.respond(response);
+                });
+                return;
+            }
+            let album_id = path;
             let source = ctx
                 .app_handle()
                 .state::<Covers>()
@@ -218,11 +324,24 @@ fn main() {
             scan_library,
             lyrics,
             yt_status,
+            yt_prefetch,
             yt_home,
             yt_search,
             yt_album,
             yt_artist,
             yt_lyrics,
+            account_server,
+            account_set_server,
+            account_me,
+            account_register,
+            account_login,
+            account_logout,
+            account_update,
+            account_upload,
+            account_profile,
+            account_friends,
+            account_friend,
+            account_now_playing,
             play_queue,
             enqueue,
             toggle,

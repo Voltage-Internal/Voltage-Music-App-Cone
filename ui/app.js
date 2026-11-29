@@ -56,6 +56,7 @@ const I = {
   note: svg('<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>', 48),
   album: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>', 16),
   user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', 16),
+  users: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>'),
   musicSm: svg('<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>', 13),
   warn: svg('<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>', 18),
   wcMin: svg('<path d="M6 12h12"/>', 14),
@@ -351,7 +352,8 @@ function render() {
   const v = S.view.name;
   const section = ['album', 'artist'].includes(v) ? (S.view.arg?.startsWith('local:') ? 'library' : 'search') : v === 'liked' ? 'library' : v;
   for (const b of document.querySelectorAll('.rail-btn')) b.classList.toggle('active', b.dataset.view === section);
-  const views = { home: viewHome, search: viewSearch, library: viewLibrary, album: viewAlbum, artist: viewArtist, liked: viewLiked, settings: viewSettings };
+  $('rail-account')?.classList.toggle('active', v === 'profile' && S.view.arg === S.account?.me?.username);
+  const views = { home: viewHome, search: viewSearch, library: viewLibrary, album: viewAlbum, artist: viewArtist, liked: viewLiked, settings: viewSettings, friends: viewFriends, profile: viewProfile };
   $('view').replaceChildren(...[].concat((views[v] || viewHome)()).filter(Boolean));
   ambientForView();
   highlightRows();
@@ -413,7 +415,7 @@ function likedCard() {
 
 function goArtistOf(t) {
   if (t.artistRef) go('artist', t.artistRef);
-  else { S.search.q = t.artist; go('search'); }
+  else { S.search = { ...S.search, q: t.artist, data: null, error: null }; go('search'); runSearch(t.artist); }
 }
 
 /**
@@ -431,6 +433,8 @@ function trackList(tracks, opts = {}) {
       ondblclick: () => playTracks(tracks, i),
       onclick: () => selectRow(row),
       oncontextmenu: (e) => { e.preventDefault(); trackMenu(t, e.clientX, e.clientY); },
+      onmouseenter: () => hoverPrefetch(t),
+      onmouseleave: () => clearTimeout(hoverTimer),
     },
       h('div', { class: 'track-num' },
         h('span', { class: 'n', text: num }),
@@ -450,6 +454,22 @@ function trackList(tracks, opts = {}) {
     wrap.append(row);
   });
   return wrap;
+}
+
+/**
+ * Resting the pointer on an online song for a moment starts its stream lookup, so a click a
+ * second later plays almost at once. The Rust side only does this when the request budget has
+ * room, so sweeping across a list can't use up the rate limit.
+ */
+let hoverTimer;
+const hoverPrefetched = new Set();
+function hoverPrefetch(t) {
+  clearTimeout(hoverTimer);
+  if (t.kind !== 'yt' || hoverPrefetched.has(t.id) || S.ytOk === false) return;
+  hoverTimer = setTimeout(() => {
+    hoverPrefetched.add(t.id);
+    invoke('yt_prefetch', { id: t.id }).catch(() => {});
+  }, 450);
 }
 
 function selectRow(row) {
@@ -547,7 +567,7 @@ function fillSearch() {
   const box = $('search-results');
   if (!box || S.view.name !== 'search') return;
   const q = S.search.q.trim();
-  if (!q) { box.replaceChildren(h('div', { class: 'empty', text: 'Search millions of songs, albums and artists.' })); return; }
+  if (!q) { box.replaceChildren(h('div', { class: 'empty', text: 'Search the whole YouTube Music catalogue.' })); return; }
 
   const out = [];
   const ql = q.toLowerCase();
@@ -714,10 +734,10 @@ function viewSettings() {
       h('h3', { text: 'Streaming' }),
       S.ytOk === false
         ? h('p', { class: 'bad', text: S.ytMsg })
-        : h('p', { text: S.ytOk ? 'Connected to YouTube Music. Songs stream directly to this PC; requests are throttled so YouTube does not rate-limit you.' : 'Checking…' })),
+        : h('p', { text: S.ytOk ? 'Connected to YouTube Music. Voltage streams each song to this PC and spaces out its requests so YouTube doesn\'t rate-limit you.' : 'Checking…' })),
     h('div', { class: 'settings-card' },
       h('h3', { text: 'Your music files' }),
-      h('p', { text: 'Optional. Voltage also plays music files from this folder, alongside YouTube Music.' }),
+      h('p', { text: 'Voltage can also play the music files in a folder on this PC. You can skip this.' }),
       h('form', { class: 'folder-form', onsubmit: (e) => { e.preventDefault(); scan(input.value); } },
         input, h('button', { class: 'btn accent', type: 'submit', disabled: S.scanning }, S.scanning ? 'Scanning…' : 'Scan')),
       S.lib.tracks.length ? h('div', { class: 'stats', style: 'margin-top:16px' },
@@ -727,9 +747,10 @@ function viewSettings() {
     h('div', { class: 'settings-card' },
       h('h3', { text: 'Lyrics' }),
       h('p', { text: 'Online songs show lyrics from YouTube Music when it has them. For your own files, put an .lrc file with the same name next to the song for synced lyrics.' })),
+    S.account ? accountSettingsCard() : null,
     h('div', { class: 'settings-card' },
       h('h3', { text: 'Voltage Player 0.1.0' }),
-      h('p', { text: 'Free software under the GNU GPL v3. Accounts, listening rooms and profiles are on the way.' })),
+      h('p', { text: 'Free software under the GNU GPL v3. Listening rooms come next.' })),
   ];
 }
 
@@ -984,6 +1005,7 @@ function seekBy(deltaMs) {
 // --- Track change: bar, now playing, lyrics -------------------------------
 function onTrackChange() {
   updateNowPlaying();
+  sendPresence();
   highlightRows();
   if (!['album', 'artist'].includes(S.view.name)) setAmbient(S.current?.cover, S.current?.seed);
   loadLyrics(S.current);
@@ -1000,7 +1022,7 @@ function updateNowPlaying() {
   $('np-artist').textContent = t ? t.artist : '';
   $('np-cover').replaceChildren(t ? coverEl(t.cover, t.seed) : h('div', { class: 'cover placeholder', html: I.note }));
   $('np-bg').style.backgroundImage = t?.cover ? `url("${t.cover.replace(/"/g, '%22')}")` : (t ? placeholderBg(t.seed) : '');
-  document.title = t ? `${t.title} · ${t.artist} — Voltage` : 'Voltage Player';
+  document.title = t ? `${t.title} · ${t.artist} · Voltage` : 'Voltage Player';
   updateLikeButtons();
 }
 
@@ -1149,9 +1171,11 @@ function trackMenu(t, x, y) {
 function wire() {
   const icon = (id, s) => { $(id).innerHTML = s; };
   for (const b of document.querySelectorAll('.rail-btn')) {
-    b.innerHTML = { home: I.home, search: I.search, library: I.library, settings: I.settings }[b.dataset.view];
+    if (!b.dataset.view) continue;
+    b.insertAdjacentHTML('afterbegin', { home: I.home, search: I.search, library: I.library, friends: I.users, settings: I.settings }[b.dataset.view]);
     b.addEventListener('click', () => go(b.dataset.view));
   }
+  wireAccount();
   icon('wc-min', I.wcMin); icon('wc-max', I.wcMax); icon('wc-close', I.wcClose);
   icon('bar-prev', I.prev); icon('bar-next', I.next); icon('bar-play', I.play);
   icon('bar-shuffle', I.shuffle); icon('bar-repeat', I.repeat); icon('bar-queue', I.queue); icon('bar-np', I.expand);
@@ -1218,6 +1242,7 @@ function wire() {
     .catch((e) => { S.ytOk = false; S.ytMsg = String(e); })
     .finally(() => { if (['home', 'settings'].includes(S.view.name)) render(); });
   loadHome();
+  accountStart();
 
   // The local library is optional; scan the saved folder, or the Music folder if it exists.
   if (!S.folder) S.folder = (await invoke('default_music_dir')) || '';

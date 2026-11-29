@@ -72,6 +72,26 @@ impl Throttle {
         Ok(wait)
     }
 
+    /// Books a slot only if one is free right now. For opportunistic work like prefetching,
+    /// which must never queue ahead of, and so delay, something the user actually clicked.
+    pub fn try_now(&self) -> bool {
+        let now = Instant::now();
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        while st.recent.front().is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(60)) {
+            st.recent.pop_front();
+        }
+        let gap_ok = st.last.map_or(true, |last| now >= last + self.min_gap);
+        // Keep a little headroom in the per-minute budget for real requests.
+        let budget_ok = st.recent.len() + 3 < self.per_minute;
+        if gap_ok && budget_ok {
+            st.last = Some(now);
+            st.recent.push_back(now);
+            true
+        } else {
+            false
+        }
+    }
+
     /// Blocking wait, for plain threads.
     pub fn wait_blocking(&self) -> Result<(), TooBusy> {
         let d = self.reserve()?;
@@ -110,6 +130,17 @@ mod tests {
         assert!(second > Duration::from_millis(80) && second <= Duration::from_millis(100));
         let third = t.reserve().unwrap();
         assert!(third > Duration::from_millis(180));
+    }
+
+    #[test]
+    fn try_now_never_queues() {
+        let t = Throttle::new(Duration::from_millis(500), 100, Duration::from_secs(5));
+        assert!(t.try_now());
+        // Inside the gap: refuse instead of booking a future slot.
+        assert!(!t.try_now());
+        // A real request still gets the next slot, not one pushed back by prefetches.
+        let wait = t.reserve().unwrap();
+        assert!(wait <= Duration::from_millis(500));
     }
 
     #[test]

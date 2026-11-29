@@ -7,10 +7,10 @@
 //!
 //! Every request goes through `throttle`, so heavy use does not get the user's IP rate-limited.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use rustypipe::client::RustyPipe;
@@ -314,7 +314,7 @@ impl Catalogue {
         if let (Err(e), Err(_)) = (&charts, &new) {
             return Err(e.clone());
         }
-        let (top_tracks, trending, artists_list) = match &charts {
+        let (mut top_tracks, mut trending, artists_list): (Vec<OnlineTrack>, Vec<OnlineTrack>, _) = match &charts {
             Ok(c) => (
                 c.top_tracks.iter().take(30).map(|t| track(t, None, None)).collect(),
                 c.trending_tracks.iter().take(20).map(|t| track(t, None, None)).collect(),
@@ -322,6 +322,31 @@ impl Catalogue {
             ),
             Err(_) => (vec![], vec![], vec![]),
         };
+        // YouTube Music now often leaves the chart track lists empty and publishes the charts
+        // as playlists instead ("Top 100 Music Videos …", "Trending 20 …"). Load those.
+        if let Ok(c) = &charts {
+            let find = |prefix: &str| c.playlists.iter().find(|p| p.name.starts_with(prefix)).map(|p| p.id.clone());
+            let load = |id: String, n: usize| {
+                let query = &query;
+                async move {
+                    throttle::CATALOGUE.wait().await.ok()?;
+                    let pl = query.music_playlist(&id).await.ok()?;
+                    Some(pl.tracks.items.iter().take(n).map(|t| track(t, None, None)).collect::<Vec<_>>())
+                }
+            };
+            let top_id = if top_tracks.is_empty() { find("Top 100 Music Videos") } else { None };
+            let trend_id = if trending.is_empty() { find("Trending 20") } else { None };
+            let (top, trend) = tokio::join!(
+                async { match top_id { Some(id) => load(id, 30).await, None => None } },
+                async { match trend_id { Some(id) => load(id, 20).await, None => None } },
+            );
+            if let Some(t) = top {
+                top_tracks = t;
+            }
+            if let Some(t) = trend {
+                trending = t;
+            }
+        }
         let home = Home {
             top_tracks,
             trending,
@@ -362,6 +387,8 @@ struct Runner {
     program: PathBuf,
     prefix: Vec<String>,
     js_runtime: Option<String>,
+    /// Shipped with the app (and so ours to keep updated), rather than installed by the user.
+    bundled: bool,
 }
 
 /// Stream URLs stay valid for about six hours; reuse them well inside that.
@@ -370,6 +397,10 @@ const URL_TTL: Duration = Duration::from_secs(4 * 3600);
 pub struct Resolver {
     runner: Option<Runner>,
     cache: Mutex<HashMap<String, (String, Instant)>>,
+    /// Songs with a yt-dlp lookup running, so a click waits for a hover's prefetch instead of
+    /// starting a second lookup of the same song.
+    inflight: Mutex<HashSet<String>>,
+    inflight_done: Condvar,
     http: reqwest::Client,
 }
 
@@ -394,6 +425,8 @@ impl Resolver {
         Self {
             runner: Self::detect(),
             cache: Mutex::new(HashMap::new()),
+            inflight: Mutex::new(HashSet::new()),
+            inflight_done: Condvar::new(),
             http: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(10))
                 .build()
@@ -401,32 +434,46 @@ impl Resolver {
         }
     }
 
-    /// Looks for yt-dlp: bundled next to the app first, then on PATH, then as a Python module.
+    /// Looks for yt-dlp in this order:
+    /// 1. bundled with the installed app (`yt-dlp\yt-dlp.exe` next to the app's exe),
+    /// 2. on PATH, 3. as a Python module,
+    /// 4. in dev builds only, the copy fetched into `app/bin` by `scripts/fetch-yt-dlp.ps1`.
     fn detect() -> Option<Runner> {
+        let exe = if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" };
         let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
 
-        let mut program_prefix: Option<(PathBuf, Vec<String>)> = None;
+        let mut found: Option<(PathBuf, Vec<String>, bool)> = None;
         if let Some(dir) = &exe_dir {
-            let bundled = dir.join(if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" });
-            if bundled.is_file() {
-                program_prefix = Some((bundled, vec![]));
-            }
-        }
-        if program_prefix.is_none() && runs(Path::new("yt-dlp"), &["--version"]) {
-            program_prefix = Some((PathBuf::from("yt-dlp"), vec![]));
-        }
-        if program_prefix.is_none() {
-            for py in ["python3", "python", "py"] {
-                if runs(Path::new(py), &["-m", "yt_dlp", "--version"]) {
-                    program_prefix = Some((PathBuf::from(py), vec!["-m".into(), "yt_dlp".into()]));
+            for candidate in [dir.join("yt-dlp").join(exe), dir.join(exe)] {
+                if candidate.is_file() {
+                    found = Some((candidate, vec![], true));
                     break;
                 }
             }
         }
-        let (program, prefix) = program_prefix?;
+        if found.is_none() && runs(Path::new("yt-dlp"), &["--version"]) {
+            found = Some((PathBuf::from("yt-dlp"), vec![], false));
+        }
+        if found.is_none() {
+            for py in ["python3", "python", "py"] {
+                if runs(Path::new(py), &["-m", "yt_dlp", "--version"]) {
+                    found = Some((PathBuf::from(py), vec!["-m".into(), "yt_dlp".into()], false));
+                    break;
+                }
+            }
+        }
+        #[cfg(debug_assertions)]
+        if found.is_none() {
+            let dev = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin").join("yt-dlp").join(exe);
+            if dev.is_file() {
+                found = Some((dev, vec![], false));
+            }
+        }
+        let (program, prefix, bundled) = found?;
 
-        // yt-dlp needs a JavaScript runtime to solve YouTube's player challenges. Deno is used
-        // automatically when present; Node and a bundled QuickJS have to be named.
+        // yt-dlp only needs a JavaScript runtime when YouTube serves a player challenge; its
+        // default client currently returns AAC without one. Deno is used automatically when
+        // present; Node and a bundled QuickJS have to be named to act as a fallback.
         let js_runtime = if runs(Path::new("deno"), &["--version"]) {
             None
         } else if runs(Path::new("node"), &["--version"]) {
@@ -438,7 +485,7 @@ impl Resolver {
                 .map(|p| format!("quickjs:{}", p.display()))
         };
 
-        Some(Runner { program, prefix, js_runtime })
+        Some(Runner { program, prefix, js_runtime, bundled })
     }
 
     pub fn available(&self) -> Result<(), String> {
@@ -448,6 +495,34 @@ impl Resolver {
         }
     }
 
+    /// Keeps the bundled yt-dlp current, at most once a day, in the background. YouTube changes
+    /// often, and an outdated yt-dlp is the usual reason streaming stops working. A yt-dlp the
+    /// user installed themselves (PATH, pip) is left alone.
+    pub fn auto_update(&self, data_dir: &Path) {
+        let Some(runner) = self.runner.as_ref().filter(|r| r.bundled) else { return };
+        let stamp = data_dir.join("yt-dlp-last-update");
+        let recent = std::fs::metadata(&stamp)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age < Duration::from_secs(24 * 3600));
+        if recent {
+            return;
+        }
+        let program = runner.program.clone();
+        std::thread::spawn(move || {
+            let mut cmd = Command::new(&program);
+            cmd.arg("-U");
+            no_window(&mut cmd);
+            // On failure (offline, files in use) no stamp is written, so the next launch retries.
+            if let Ok(out) = cmd.output() {
+                if out.status.success() {
+                    let _ = std::fs::write(&stamp, &out.stdout);
+                }
+            }
+        });
+    }
+
     fn cached(&self, id: &str) -> Option<String> {
         let cache = self.cache.lock().ok()?;
         cache.get(id).filter(|(_, at)| at.elapsed() < URL_TTL).map(|(u, _)| u.clone())
@@ -455,15 +530,51 @@ impl Resolver {
 
     /// Resolves a video id to a direct AAC audio URL. Blocking: runs yt-dlp.
     pub fn resolve(&self, video_id: &str) -> Result<String, String> {
+        self.resolve_with(video_id, true)
+    }
+
+    fn resolve_with(&self, video_id: &str, throttled: bool) -> Result<String, String> {
         if !valid_id(video_id, 11, 11) {
             return Err("Invalid track id".into());
         }
-        if let Some(url) = self.cached(video_id) {
-            return Ok(url);
-        }
         let runner = self.runner.as_ref().ok_or_else(|| self.available().unwrap_err())?;
-        throttle::STREAMS.wait_blocking().map_err(|e| e.to_string())?;
 
+        // Reuse a cached URL, or wait for a lookup of this song that is already running.
+        {
+            let mut inflight = self.inflight.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                if let Some(url) = self.cached(video_id) {
+                    return Ok(url);
+                }
+                if !inflight.contains(video_id) {
+                    inflight.insert(video_id.to_string());
+                    break;
+                }
+                let (guard, timeout) = self
+                    .inflight_done
+                    .wait_timeout(inflight, Duration::from_secs(45))
+                    .unwrap_or_else(|e| e.into_inner());
+                inflight = guard;
+                if timeout.timed_out() {
+                    break; // the other lookup is stuck; do our own
+                }
+            }
+        }
+
+        let result = (|| {
+            if throttled {
+                throttle::STREAMS.wait_blocking().map_err(|e| e.to_string())?;
+            }
+            self.run_ytdlp(runner, video_id)
+        })();
+
+        let mut inflight = self.inflight.lock().unwrap_or_else(|e| e.into_inner());
+        inflight.remove(video_id);
+        self.inflight_done.notify_all();
+        result
+    }
+
+    fn run_ytdlp(&self, runner: &Runner, video_id: &str) -> Result<String, String> {
         let mut cmd = Command::new(&runner.program);
         cmd.args(&runner.prefix);
         // AAC in M4A only: the decoder has no Opus support, and YouTube always offers AAC.
@@ -500,14 +611,22 @@ impl Resolver {
         }
     }
 
-    /// Resolves in the background so the next song starts without the yt-dlp delay.
+    /// Looks up a song's stream in the background (the next song in the queue, or one the user
+    /// is hovering) so it starts without the yt-dlp delay. Only runs when the stream budget has
+    /// room right now, so it never delays a song the user actually clicked.
     pub fn prefetch(self: &Arc<Self>, video_id: String) {
-        if self.runner.is_none() || self.cached(&video_id).is_some() {
+        if self.runner.is_none() || !valid_id(&video_id, 11, 11) || self.cached(&video_id).is_some() {
+            return;
+        }
+        if self.inflight.lock().map(|s| s.contains(&video_id)).unwrap_or(true) {
+            return;
+        }
+        if !throttle::STREAMS.try_now() {
             return;
         }
         let me = Arc::clone(self);
         std::thread::spawn(move || {
-            let _ = me.resolve(&video_id);
+            let _ = me.resolve_with(&video_id, false);
         });
     }
 
@@ -629,7 +748,7 @@ mod tests {
         let res = rt.block_on(cat.search("Skye Newman Family Matters")).unwrap();
         println!("search: {} tracks, {} albums, {} artists in {:?}", res.tracks.len(), res.albums.len(), res.artists.len(), t0.elapsed());
         let track = res.tracks.first().expect("a track result");
-        println!("first: {} — {} ({} ms) cover={}", track.title, track.artist, track.duration_ms, track.cover.is_some());
+        println!("first: {} by {} ({} ms) cover={}", track.title, track.artist, track.duration_ms, track.cover.is_some());
 
         let resolver = Resolver::new();
         resolver.available().unwrap();
@@ -655,6 +774,24 @@ mod tests {
         let again = resolver.resolve(&track.id).unwrap();
         assert!(!again.is_empty());
         println!("cached resolve: {:?}", t3.elapsed());
+    }
+
+    /// Writes real catalogue responses to `$VOLTAGE_DUMP` (a JSON file), for checking covers in
+    /// the interface with real data. Network; run with `cargo test -- --ignored dump_catalogue`.
+    #[test]
+    #[ignore = "network: talks to YouTube Music"]
+    fn dump_catalogue() {
+        let Ok(out) = std::env::var("VOLTAGE_DUMP") else { return };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let cat = Catalogue::new(&std::env::temp_dir().join("voltage-test"));
+        let home = rt.block_on(cat.home()).unwrap();
+        let search = rt.block_on(cat.search("Skye Newman")).unwrap();
+        let album_id = home.new_albums.first().map(|a| a.id.clone()).or_else(|| search.albums.first().map(|a| a.id.clone())).unwrap();
+        let album = rt.block_on(cat.album(&album_id)).unwrap();
+        let artist_id = home.artists.first().map(|a| a.id.clone()).or_else(|| search.artists.first().map(|a| a.id.clone())).unwrap();
+        let artist = rt.block_on(cat.artist(&artist_id)).unwrap();
+        let json = serde_json::json!({ "home": home, "search": search, "album": album, "artist": artist });
+        std::fs::write(out, serde_json::to_string_pretty(&json).unwrap()).unwrap();
     }
 
     #[test]
