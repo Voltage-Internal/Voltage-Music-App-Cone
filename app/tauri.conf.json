@@ -26,7 +26,30 @@
     }
   },
   "bundle": {
-    "active": false,
-    "icon": ["icons/icon.ico"]
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Voltage",
+    "category": "Music",
+    "shortDescription": "Music player for the voltage server",
+    "longDescription": "Stream music from the YouTube Music catalogue and play your own files, with synced lyrics.",
+    "copyright": "Copyright (C) 2026 Voltage. Free software under the GNU GPL v3 or later.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "bin/yt-dlp/": "yt-dlp/"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "displayLanguageSelector": false
+      }
+    }
   }
 }

@@ -1,9 +1,133 @@
 //! Types shared by the desktop app and the server.
 //!
-//! Keeping these in one crate means a room message can never mean one thing on the client
-//! and another on the server: if the shape changes, both sides stop compiling.
+//! Keeping these in one crate means a message can never mean one thing on the client and
+//! another on the server: if a shape changes, both sides stop compiling.
 
 use serde::{Deserialize, Serialize};
+
+// ---------------------------------------------------------------------------
+// Accounts and profiles
+// ---------------------------------------------------------------------------
+
+/// Limits the server enforces. The app checks the same numbers first for instant feedback.
+pub mod limits {
+    pub const USERNAME_MIN: usize = 3;
+    pub const USERNAME_MAX: usize = 20;
+    pub const PASSWORD_MIN: usize = 8;
+    pub const PASSWORD_MAX: usize = 128;
+    pub const DISPLAY_NAME_MAX: usize = 32;
+    pub const BIO_MAX: usize = 300;
+    pub const AVATAR_BYTES_MAX: usize = 4 * 1024 * 1024;
+    pub const BANNER_BYTES_MAX: usize = 8 * 1024 * 1024;
+}
+
+/// Lowercase letters, digits, `_` and `.`, between the length limits.
+pub fn valid_username(name: &str) -> bool {
+    (limits::USERNAME_MIN..=limits::USERNAME_MAX).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+}
+
+/// How the person viewing a profile relates to its owner.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Relation {
+    Me,
+    Friend,
+    /// You sent them a friend request.
+    Outgoing,
+    /// They sent you a friend request.
+    Incoming,
+    None,
+}
+
+/// A track as other people see it in your profile or their friends list.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NowPlaying {
+    /// "yt" or "local".
+    pub kind: String,
+    /// YouTube video id for online tracks. Empty for local files, which friends can't play.
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub cover: Option<String>,
+    /// Unix seconds when it started.
+    pub since: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Profile {
+    pub username: String,
+    pub display_name: String,
+    pub bio: String,
+    /// `#rrggbb`, used for the banner when there is no banner image.
+    pub accent: String,
+    /// Image file names served at `/api/images/<name>`.
+    pub avatar: Option<String>,
+    pub banner: Option<String>,
+    pub created_at: i64,
+    pub friends: u32,
+    /// Only visible to the owner and their friends.
+    pub now_playing: Option<NowPlaying>,
+    pub relation: Relation,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Session {
+    pub token: String,
+    pub profile: Profile,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct FriendsList {
+    pub friends: Vec<Profile>,
+    pub incoming: Vec<Profile>,
+    pub outgoing: Vec<Profile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegisterRequest {
+    pub username: String,
+    pub password: String,
+    pub display_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LoginRequest {
+    pub username: String,
+    pub password: String,
+}
+
+/// Fields left out stay unchanged.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ProfileUpdate {
+    pub display_name: Option<String>,
+    pub bio: Option<String>,
+    pub accent: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NowPlayingTrack {
+    pub kind: String,
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub cover: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NowPlayingUpdate {
+    /// `None` clears it, for when playback stops.
+    pub track: Option<NowPlayingTrack>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiError {
+    pub error: String,
+}
+
+// ---------------------------------------------------------------------------
+// Listening rooms
+// ---------------------------------------------------------------------------
 
 /// Identifies a recording well enough for a client to tell whether its own copy is the same.
 ///
@@ -51,4 +175,19 @@ pub enum ServerMessage {
     Reaction { username: String, emoji: String },
     Pong { client_unix_ms: u64, server_unix_ms: u64 },
     Error { message: String },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usernames() {
+        assert!(valid_username("thecone"));
+        assert!(valid_username("dj_volt.2"));
+        assert!(!valid_username("ab"));
+        assert!(!valid_username("TheCone"));
+        assert!(!valid_username("has space"));
+        assert!(!valid_username("../etc"));
+    }
 }

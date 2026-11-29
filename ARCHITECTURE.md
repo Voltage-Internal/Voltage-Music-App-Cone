@@ -1,107 +1,108 @@
-# Voltage Player — Architecture
+# Voltage Player architecture
 
-A desktop music player with accounts, customisable profiles, and listening rooms where
-friends hear the same track in sync. Written in Rust.
+Voltage Player is a desktop music player for the voltage Discord server. People stream from the
+YouTube Music catalogue, keep a profile, and see what their friends play. The app and the server
+are both written in Rust.
 
 ## Where the music comes from
 
-Every copy of the app streams from YouTube Music itself. Nobody running Voltage hosts or
-relays music: there is no music server, and nothing is uploaded anywhere.
+Each copy of the app streams from YouTube Music over its own connection. Nobody running Voltage
+hosts or relays music, and the account server never handles audio.
 
-- **Catalogue** (search, albums, artists, charts, lyrics) comes from rustypipe.
-- **Audio** comes from stream URLs that yt-dlp resolves, downloaded in ranged chunks and
-  decoded with symphonia while the download continues.
-- Your own files play alongside, from a folder you choose.
+- **Catalogue:** rustypipe supplies search, albums, artists, charts and lyrics.
+- **Audio:** yt-dlp looks up a stream URL for each song. The app downloads that stream in 2 MB
+  ranges, and symphonia decodes it while the download continues.
+- **Your own files:** the app also plays a folder of music on your PC.
 
-This breaks YouTube's Terms of Service for every copy, and it needs maintenance when YouTube
-changes things (updating yt-dlp usually fixes it). That trade-off was made deliberately to give
-everyone the full catalogue without anyone hosting music.
+Streaming this way breaks YouTube's Terms of Service for each copy of the app. YouTube also
+changes its site from time to time, and streaming stops until yt-dlp catches up, so the app
+updates its bundled yt-dlp once a day. The voltage team accepted that trade-off to give everyone
+the full catalogue with nobody hosting music.
 
-## The rule for rooms: sync, don't serve
+## Accounts
 
-A listening room syncs **what** is playing and **where** in the track. It never sends audio
-from one person to another.
+The account server in `server/` keeps accounts, profiles and friendships in one SQLite file, and
+stores uploaded avatars and banners in a folder beside it.
 
-The server broadcasts "YouTube track X, position 2m14s, playing" and each client streams that
-track itself and keeps aligned. For a local file, a client plays its own copy if it has one.
-Relaying audio from the host to guests would make the host a distributor; syncing ids does not.
+- **Passwords:** the server hashes each one with Argon2id and keeps only the hash.
+- **Sessions:** signing in returns a random 32-byte token. The server stores the token's SHA-256
+  hash, so someone with a copy of the database can't sign in as anyone. The app keeps the token
+  in Windows Credential Manager.
+- **Rate limits:** one address gets 20 sign-in attempts a minute. Ten wrong passwords lock that
+  account for 15 minutes, whatever address they come from.
+- **Uploads:** the server decides a file's type from its first bytes and ignores what the upload
+  claims to be. It accepts PNG, JPEG, GIF and WebP, up to 4 MB for avatars and 8 MB for banners,
+  and saves each file under a random name.
+- **Now playing:** your friends see what you play and strangers see nothing. For a local file,
+  friends get the title and artist; the file's path stays on your PC.
 
-Cloudflare R2 is used only for avatars, profile banners and similar account images.
+The app sends all account requests from its Rust side. The page's content security policy can
+then stay locked down without knowing the server's address, and JavaScript never sees the token.
+
+## Hosting the server
+
+The server listens on `127.0.0.1:8787` and sits behind a proxy on the same machine that gives it
+a public HTTPS address: a Cloudflare Tunnel on a home PC, or Caddy on a cloud server. The server
+trusts the proxy's client-address header only on connections from localhost.
+
+| Where | Cost | Catch |
+|---|---|---|
+| Your PC with a Cloudflare Tunnel | Free | Accounts go offline while your PC is off |
+| An AWS EC2 t3.micro with Caddy (`scripts/aws/`) | About $13 a month after free credits | You keep it updated |
+
+Music keeps working in both cases. Only sign-in, profiles and friends need the server.
+
+## Listening rooms (next)
+
+A room shares which song is playing and how far into it everyone is. The server never sends audio
+between people.
+
+The server announces "YouTube track X, at 2:14, playing", and each client streams that track
+itself and keeps in step. A guest with a local file plays their own copy if they have one.
+Relaying audio from the host to guests would make the host a distributor; sending song ids
+doesn't.
+
+Clients keep a WebSocket open to the server, and the server holds the room's state. When the host
+changes the song or its position, the server stamps the change with its clock and sends it out.
+Each client measures the round trip and corrects for it, so a late joiner starts at the right
+point. A client that drifts adjusts its playback rate a little, and seeks once it falls more than
+two seconds behind.
 
 ## Stack
 
 | Piece | Choice | Why |
 |---|---|---|
-| Desktop shell | Tauri 2 | Rust core, web UI, produces a real Windows installer |
-| Catalogue | `rustypipe` | Rust client for YouTube Music: search, albums, artists, charts, lyrics. GPL-3.0 |
-| Stream URLs | yt-dlp (separate process) | Keeps up with YouTube's player changes; rustypipe's extraction currently fails |
-| Downloads | `reqwest`, ranged 2 MB chunks | Single long requests are throttled to playback speed |
-| Throttling | `throttle.rs` | Gap + per-minute ceiling on everything that reaches YouTube |
-| Audio decode | `symphonia` (direct) | Handles AAC/MP3/FLAC/WAV/Vorbis; rodio's wrapper panics on fragmented MP4 |
-| Audio output | `rodio` | Plays decoded samples, handles device selection |
-| Tags | `lofty` | Reads ID3/Vorbis/MP4 tags and embedded art |
-| Server | `axum` + `tokio` | Rust, WebSockets for rooms |
-| Database | SQLite via `sqlx` | One file, no service to run, fine at this scale |
-| Passwords | `argon2` | Memory-hard; never store or log the password itself |
-| Sessions | Random opaque tokens in SQLite | Revocable, unlike stateless JWTs |
-| Object storage | Cloudflare R2 via `aws-sdk-s3` | S3-compatible, zero egress fees |
-| Public access | Cloudflare Tunnel | Free, no port forwarding, no static IP |
-
-Server runs on the user's PC behind a Cloudflare Tunnel, so rooms work only while that
-machine is on. Moving to a VPS later is a deploy change, not a code change.
+| Desktop shell | Tauri 2 | Rust core with a web UI; builds a Windows installer |
+| Catalogue | rustypipe | YouTube Music client in Rust. GPL-3.0 |
+| Stream URLs | yt-dlp, run as a separate process | Keeps up with YouTube's player changes; rustypipe's own extraction fails at the moment |
+| Downloads | reqwest, in 2 MB ranges | YouTube slows a single long request to playback speed |
+| Throttling | `throttle.rs` | Spaces out requests to YouTube and caps them per minute |
+| Decoding | symphonia, without rodio's wrapper | rodio's wrapper panics on the fragmented MP4 that YouTube serves |
+| Audio output | rodio | Sends decoded audio to the speakers |
+| Tags | lofty | Reads ID3, Vorbis and MP4 tags with embedded art |
+| Server | axum on tokio | HTTP now, WebSockets for rooms next |
+| Database | SQLite through rusqlite, compiled in | One file, with no database service to run |
+| Passwords | argon2 | Memory-hard hashing |
+| Token storage | keyring | Windows Credential Manager |
+| Public access | Cloudflare Tunnel at home, Caddy on EC2 | Free HTTPS either way |
 
 ## Layout
 
 ```
 Voltage Player/
-  shared/     types shared by app and server (room messages, API bodies)
-  app/        Tauri desktop app (Rust core + web UI)
-  server/     axum server: accounts, profiles, rooms
+  shared/    types used by both app and server, so the two can't disagree on a message
+  app/       Tauri desktop app (Rust core)
+  ui/        the interface: HTML, CSS and JavaScript
+  server/    account server
+  scripts/   fetch-yt-dlp.ps1, which downloads the yt-dlp build the installer bundles
 ```
-
-A Cargo workspace, so one `cargo build` covers all three and `shared` cannot drift
-out of step between client and server.
-
-## Room sync
-
-Clients hold a WebSocket to the server. The server owns the truth about a room's state.
-
-- Host actions (play, pause, seek, change track) go to the server, which rebroadcasts them.
-- Every client applies the new state and corrects its own playback position.
-- The server timestamps each update; clients estimate round-trip and compensate, so a late
-  joiner lands at the right point rather than at the start.
-- Tracks are identified by a content hash plus artist/title, so a client can tell whether its
-  own copy is the same recording.
-
-Drift correction nudges playback rate slightly rather than jumping, except when off by more
-than about two seconds, where a seek is less jarring than a long pitch shift.
-
-## Accounts
-
-- Register with username, email and password. Password hashed with Argon2id, never stored
-  or logged in the clear.
-- Login returns an opaque session token, stored by the client in the OS credential store,
-  not in a plain file.
-- Every room and profile endpoint takes the token; the server resolves it to a user.
-- Rate limit login attempts per account and per IP, so the tunnel's public address is not a
-  free brute-force target.
-
-Because the server will be reachable from the internet, treat it as hostile input: validate
-every field, size-cap uploads, and never trust a client-supplied user id.
-
-## Profiles
-
-Public profile with avatar, banner, bio and modules (now playing, top artists, recent tracks).
-Each module has its own visibility setting, so anything can be hidden without hiding the
-profile. Images go to R2 with size and type limits enforced server-side.
 
 ## Build order
 
-1. Player: YouTube Music streaming, local library, playback, queue, controls (done)
-2. Windows installer via Tauri, bundling `yt-dlp.exe` and a small JavaScript runtime so friends
-   don't need to install anything else
-3. Accounts: server, database, register and login
-4. Rooms: WebSocket sync, join by code, reactions
-5. Profiles: avatars, banners, modules
+1. Player: YouTube Music streaming, local files, queue and controls (done)
+2. Windows installer with yt-dlp bundled and updating itself (done)
+3. Accounts: sign-up, profiles with avatars and banners, friends, now playing (done)
+4. Listening rooms: WebSocket sync, join by code, reactions
+5. Profile extras: top artists and recent plays
 
-Each step is runnable on its own, so there is always something that works.
+Each step leaves a working app, so you can use it between steps.

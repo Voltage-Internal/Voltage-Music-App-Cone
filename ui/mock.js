@@ -102,11 +102,70 @@ Hold the pieces of my heart`;
   };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // --- fake accounts ---------------------------------------------------------
+  const nowSecs = () => Math.floor(Date.now() / 1000);
+  const fam = yt.tracks.find((t) => t.title === 'Family Matters');
+  const bl = yt.tracks.find((t) => t.title === 'Blinding Lights');
+  const person = (username, display_name, accent, extra = {}) => ({
+    username, display_name, accent, bio: '', avatar: null, banner: null, created_at: nowSecs() - 86400 * 40,
+    friends: 3, now_playing: null, relation: 'friend', ...extra,
+  });
+  const np = (t, ago) => ({ kind: 'yt', id: t.id, title: t.title, artist: t.artist, cover: t.cover, since: nowSecs() - ago });
+  const acct = {
+    server: 'https://voltage.example.com',
+    me: null,
+    people: {
+      skye_fan: person('skye_fan', 'Skye Fan', '#ff4d6d', { now_playing: np(fam, 120), bio: 'Family Matters on repeat.' }),
+      dj_volt: person('dj_volt', 'DJ Volt', '#4cc9f0', { now_playing: np(bl, 600) }),
+      nova: person('nova', 'Nova', '#c77dff'),
+      beatsbyrae: person('beatsbyrae', 'Rae', '#06d6a0', { relation: 'incoming' }),
+      'lofi.lu': person('lofi.lu', 'Lu', '#ffd166', { relation: 'outgoing' }),
+    },
+  };
+  const lists = () => {
+    const all = Object.values(acct.people);
+    return {
+      friends: all.filter((p) => p.relation === 'friend').sort((a, b) => (!!b.now_playing) - (!!a.now_playing)),
+      incoming: all.filter((p) => p.relation === 'incoming'),
+      outgoing: all.filter((p) => p.relation === 'outgoing'),
+    };
+  };
+  const signIn = (username, display) => {
+    acct.me = person(username, display || username, '#ffd400', { relation: 'me', friends: lists().friends.length, bio: 'Building Voltage.' });
+    return acct.me;
+  };
+
   const commands = {
     default_music_dir: () => 'C:\\Users\\you\\Music',
     scan_library: async () => { await wait(300); return local; },
     lyrics: () => null,
     yt_status: () => null,
+    yt_prefetch: () => null,
+    account_server: () => [acct.server, !!acct.me],
+    account_set_server: ({ url }) => { acct.server = url.trim() || null; },
+    account_me: async () => { await wait(150); return acct.me; },
+    account_login: async ({ username, password }) => { await wait(400); if (password.length < 8) throw new Error('Wrong username or password.'); return signIn(username); },
+    account_register: async ({ username, displayName }) => { await wait(400); if (acct.people[username]) throw new Error('That username is taken.'); return signIn(username, displayName); },
+    account_logout: () => { acct.me = null; },
+    account_update: async ({ update }) => { await wait(200); Object.assign(acct.me, update); return acct.me; },
+    account_upload: async () => { await wait(300); return acct.me; },
+    account_profile: async ({ username }) => {
+      await wait(250);
+      if (acct.me?.username === username) return acct.me;
+      const p = acct.people[username];
+      if (!p) throw new Error('No one has that username.');
+      return { ...p, now_playing: p.relation === 'friend' ? p.now_playing : null };
+    },
+    account_friends: async () => { await wait(200); return lists(); },
+    account_friend: async ({ username, add }) => {
+      await wait(200);
+      let p = acct.people[username];
+      if (!p) { if (!add) throw new Error('No one has that username.'); p = acct.people[username] = person(username, username, '#90e0ef', { relation: 'none' }); }
+      p.relation = add ? (p.relation === 'incoming' || p.relation === 'friend' ? 'friend' : 'outgoing') : 'none';
+      if (!add && p.relation === 'none' && !['skye_fan', 'dj_volt', 'nova', 'beatsbyrae', 'lofi.lu'].includes(username)) delete acct.people[username];
+      return p;
+    },
+    account_now_playing: () => null,
     yt_home: async () => {
       await wait(500);
       const all = yt.tracks.filter((t) => !t.video);
