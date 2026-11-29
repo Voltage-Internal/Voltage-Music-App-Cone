@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voltage Player</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Blurred cover art behind everything, taken from what's playing or being viewed. -->
+  <div class="ambient" id="ambient" aria-hidden="true"><div class="ambient-img" id="ambient-img"></div></div>
+
+  <header class="titlebar" data-tauri-drag-region>
+    <div class="window-controls">
+      <button class="wc" id="wc-min" title="Minimise" aria-label="Minimise"></button>
+      <button class="wc" id="wc-max" title="Maximise" aria-label="Maximise"></button>
+      <button class="wc wc-close" id="wc-close" title="Close" aria-label="Close"></button>
+    </div>
+  </header>
+
+  <nav class="rail" aria-label="Main">
+    <img class="rail-logo" src="logo.png" alt="Voltage" data-tauri-drag-region>
+    <div class="rail-nav">
+      <button class="rail-btn" data-view="home" title="Home" aria-label="Home"></button>
+      <button class="rail-btn" data-view="search" title="Search" aria-label="Search"></button>
+      <button class="rail-btn" data-view="library" title="Library" aria-label="Library"></button>
+    </div>
+    <button class="rail-btn rail-settings" data-view="settings" title="Settings" aria-label="Settings"></button>
+  </nav>
+
+  <main class="content" id="view" tabindex="-1"></main>
+
+  <aside class="queue-panel" id="queue-panel" hidden>
+    <div class="queue-head">
+      <h3>Up next</h3>
+      <button class="icon-btn" id="queue-close" aria-label="Close queue"></button>
+    </div>
+    <div class="queue-list" id="queue-list"></div>
+  </aside>
+
+  <footer class="player" id="player">
+    <div class="player-progress"><div class="player-progress-fill" id="bar-fill"></div>
+      <input type="range" id="bar-seek" min="0" max="1000" value="0" aria-label="Seek"></div>
+
+    <div class="player-left">
+      <button class="player-cover" id="bar-cover" aria-label="Open now playing"></button>
+      <div class="player-meta">
+        <div class="player-title" id="bar-title">Nothing playing</div>
+        <button class="player-artist link" id="bar-artist"></button>
+      </div>
+      <button class="icon-btn like" id="bar-like" aria-label="Like" hidden></button>
+    </div>
+
+    <div class="player-center">
+      <button class="icon-btn" id="bar-prev" aria-label="Previous"></button>
+      <button class="play-btn" id="bar-play" aria-label="Play"></button>
+      <button class="icon-btn" id="bar-next" aria-label="Next"></button>
+      <span class="player-time" id="bar-time">0:00 / 0:00</span>
+    </div>
+
+    <div class="player-right">
+      <div class="toggle-group">
+        <button class="icon-btn toggle" id="bar-shuffle" aria-label="Shuffle"></button>
+        <button class="icon-btn toggle" id="bar-repeat" aria-label="Repeat"></button>
+        <button class="icon-btn toggle" id="bar-queue" aria-label="Queue"></button>
+        <button class="icon-btn toggle" id="bar-np" aria-label="Now playing"></button>
+      </div>
+      <button class="icon-btn" id="bar-mute" aria-label="Mute"></button>
+      <input type="range" class="volume" id="bar-volume" min="0" max="100" value="80" aria-label="Volume">
+    </div>
+  </footer>
+
+  <!-- Full-screen now playing with lyrics. -->
+  <section class="np" id="np" hidden aria-label="Now playing">
+    <div class="np-bg" id="np-bg"></div>
+    <button class="icon-btn np-close" id="np-close" aria-label="Close now playing"></button>
+    <div class="np-left">
+      <div class="np-cover" id="np-cover"></div>
+      <div class="np-row">
+        <div class="np-meta">
+          <div class="np-title" id="np-title"></div>
+          <button class="np-artist link" id="np-artist"></button>
+        </div>
+        <button class="icon-btn like np-like" id="np-like" aria-label="Like"></button>
+      </div>
+      <div class="np-progress">
+        <input type="range" id="np-seek" min="0" max="1000" value="0" aria-label="Seek">
+        <div class="np-times"><span id="np-pos">0:00</span><span id="np-dur">0:00</span></div>
+      </div>
+      <div class="np-controls">
+        <button class="icon-btn toggle" id="np-shuffle" aria-label="Shuffle"></button>
+        <button class="icon-btn big" id="np-prev" aria-label="Previous"></button>
+        <button class="play-btn big" id="np-play" aria-label="Play"></button>
+        <button class="icon-btn big" id="np-next" aria-label="Next"></button>
+        <button class="icon-btn toggle" id="np-repeat" aria-label="Repeat"></button>
+      </div>
+      <div class="np-volume">
+        <button class="icon-btn" id="np-mute" aria-label="Mute"></button>
+        <input type="range" class="volume" id="np-volume" min="0" max="100" value="80" aria-label="Volume">
+      </div>
+    </div>
+    <div class="np-lyrics" id="np-lyrics"></div>
+  </section>
+
+  <div class="menu" id="menu" hidden role="menu"></div>
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="mock.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

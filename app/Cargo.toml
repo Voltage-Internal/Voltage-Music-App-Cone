@@ -1,0 +1,21 @@
+[package]
+name = "voltage-player"
+version.workspace = true
+edition.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+voltage-shared = { path = "../shared" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+
+# Audio: rodio plays, symphonia (via rodio's feature) decodes MP3/FLAC/WAV/Vorbis/AAC/M4A.
+rodio = { version = "0.20", features = ["symphonia-all"] }
+
+# Library: tag reading and directory walking.
+lofty = "0.22"
+walkdir = "2"
+dirs = "6"
