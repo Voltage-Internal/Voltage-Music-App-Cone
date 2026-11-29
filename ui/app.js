@@ -183,7 +183,8 @@ const S = {
   seekDrag: false,
 
   liked: new Map(load('likedTracks', []).map((t) => [t.key, t])),
-  recent: load('recentAlbums', []),
+  // 'recentAlbums' held albums only, so a song showed as its album; it's left behind on purpose.
+  recent: load('recentPlays', []),
   shuffle: load('shuffle', false),
   repeat: load('repeat', 'off'),
   volume: load('volume', 80),
@@ -518,14 +519,20 @@ const likedTracks = () => [...S.liked.values()].reverse().map((t) => S.tracks.ge
 // ---------------------------------------------------------------------------
 // Views
 // ---------------------------------------------------------------------------
-function viewHome() {
+// From the PC's own clock, so it follows the user's timezone.
+function greeting() {
   const hr = new Date().getHours();
-  const greet = hr < 5 ? 'Good night' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
-  const out = [h('div', { class: 'page-title', text: greet })];
+  return hr < 5 ? 'Good night' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+}
+// Keeps the greeting right when the app stays open across an hour boundary.
+setInterval(() => { const el = $('home-greeting'); if (el) el.textContent = greeting(); }, 60_000);
+
+function viewHome() {
+  const out = [h('div', { class: 'page-title', id: 'home-greeting', text: greeting() })];
   if (S.ytOk === false) out.push(banner(S.ytMsg));
 
   const recent = S.recent.slice(0, 10);
-  if (recent.length) out.push(...section('Jump back in', h('div', { class: 'row-scroll' }, recent.map(albumCard))));
+  if (recent.length) out.push(...section('Jump back in', h('div', { class: 'row-scroll' }, recent.map(recentCard))));
 
   if (S.home) {
     const top = S.home.top_tracks.map(trackFromYt);
@@ -787,7 +794,7 @@ async function scan(folder) {
 // ---------------------------------------------------------------------------
 // Playback
 // ---------------------------------------------------------------------------
-function playTracks(list, start = 0, { shuffle = S.shuffle } = {}) {
+function playTracks(list, start = 0, { shuffle = S.shuffle, fromAlbum = false } = {}) {
   list = list.filter(Boolean);
   if (!list.length) return;
   let order = list.slice();
@@ -802,16 +809,16 @@ function playTracks(list, start = 0, { shuffle = S.shuffle } = {}) {
   S.queue = order;
   S.queueKey = '';
   invoke('play_queue', { items: order.map((t) => ({ kind: t.kind, id: t.id })), start: i }).catch((e) => toast(String(e), true));
-  noteRecent(order[i]);
+  noteRecent(order[i], { fromAlbum });
 }
 
 async function playAlbumRef(ref) {
   const { kind, id } = splitRef(ref);
-  if (kind === 'local') return playTracks(localTracksOf(S.localAlbums.get(id)?.track_ids ?? []), 0);
+  if (kind === 'local') return playTracks(localTracksOf(S.localAlbums.get(id)?.track_ids ?? []), 0, { fromAlbum: true });
   try {
     let d = S.cache.get(`album:${ref}`);
     if (!d) { d = await invoke('yt_album', { id }); d = { ...d, ambient: d.album.cover }; S.cache.set(`album:${ref}`, d); }
-    playTracks(d.tracks.map(trackFromYt), 0);
+    playTracks(d.tracks.map(trackFromYt), 0, { fromAlbum: true });
   } catch (e) {
     toast(String(e), true);
   }
@@ -827,18 +834,33 @@ function enqueue(list) {
   if (S.queueOpen) renderQueue();
 }
 
-function noteRecent(t) {
-  if (!t?.albumRef) return;
-  let album = null;
-  const { kind, id } = splitRef(t.albumRef);
-  if (kind === 'local') { const a = S.localAlbums.get(id); if (a) album = albumFromLocal(a); }
-  else {
-    const d = S.cache.get(`album:${t.albumRef}`);
-    album = d ? albumFromYt(d.album) : { ref: t.albumRef, title: t.album || t.title, artist: t.artist, artistRef: t.artistRef, cover: t.cover, seed: t.seed, kind: 'album' };
+// "Jump back in" lists what you played: the album when you played from an album (its page or its
+// play button), otherwise the song itself, so a single picked from search or charts comes back
+// as that song rather than whichever album YouTube files it under.
+function noteRecent(t, { fromAlbum = false } = {}) {
+  if (!t) return;
+  fromAlbum ||= S.view.name === 'album' && !!t.albumRef && S.view.arg === t.albumRef;
+  let entry = null;
+  if (fromAlbum && t.albumRef) {
+    const { kind, id } = splitRef(t.albumRef);
+    if (kind === 'local') { const a = S.localAlbums.get(id); if (a) entry = albumFromLocal(a); }
+    else {
+      const d = S.cache.get(`album:${t.albumRef}`);
+      entry = d ? albumFromYt(d.album) : { ref: t.albumRef, title: t.album || t.title, artist: t.artist, artistRef: t.artistRef, cover: t.cover, seed: t.seed, kind: 'album' };
+    }
+  } else {
+    const { key, kind, id, title, artist, artistRef, album, albumRef, cover, seed, duration_ms, video } = t;
+    entry = { ref: key, song: { key, kind, id, title, artist, artistRef, album, albumRef, cover, seed, duration_ms, video } };
   }
-  if (!album) return;
-  S.recent = [album, ...S.recent.filter((a) => a.ref !== album.ref)].slice(0, 20);
-  save('recentAlbums', S.recent);
+  if (!entry) return;
+  S.recent = [entry, ...S.recent.filter((a) => a.ref !== entry.ref)].slice(0, 20);
+  save('recentPlays', S.recent);
+}
+
+function recentCard(r) {
+  if (!r.song) return albumCard(r);
+  const t = register({ ...r.song });
+  return cardWrap({ onopen: () => playTracks([t], 0), art: coverEl(t.cover, t.seed), title: t.title, sub: `Song · ${t.artist}`, onplay: () => playTracks([t], 0) });
 }
 
 function toggleLike(t) {
