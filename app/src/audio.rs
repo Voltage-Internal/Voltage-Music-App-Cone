@@ -1,19 +1,25 @@
 //! Audio engine.
 //!
-//! rodio's output stream is not `Send`, so it cannot live in Tauri's shared state. Instead a
-//! dedicated thread owns the stream, the sink and the queue, and the rest of the app talks to
-//! it over a channel. The thread publishes a snapshot of its state that the UI reads.
+//! rodio's output stream is not `Send`, so it cannot live in Tauri's shared state. A dedicated
+//! thread owns the stream, the sink and the queue; the rest of the app talks to it over a
+//! channel and reads a published snapshot of its state.
+//!
+//! Opening a track can take seconds for online songs (yt-dlp lookup, first bytes over the
+//! network), so tracks are opened on short-lived loader threads. Each load carries a token;
+//! a result whose token is stale (the user skipped meanwhile) is simply dropped.
 
 use std::fs::File;
-use std::io::BufReader;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
+use rodio::{OutputStream, OutputStreamHandle, Sink, Source};
 use serde::{Deserialize, Serialize};
+
+use crate::media::{StreamBuffer, StreamReader, SymphSource};
+use crate::yt::Resolver;
 
 /// What happens when a track ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,12 +34,26 @@ pub enum Repeat {
     One,
 }
 
+#[derive(Clone, Debug)]
+pub enum ItemSource {
+    Local(PathBuf),
+    /// YouTube video id.
+    Online(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct QueueItem {
+    /// Stable identifier the UI uses: the file path, or `yt:<video id>`.
+    pub key: String,
+    pub source: ItemSource,
+}
+
 /// Commands the rest of the app can send to the audio thread.
 pub enum AudioCmd {
     /// Replace the queue and start playing at `start`.
-    PlayQueue { paths: Vec<PathBuf>, start: usize },
+    PlayQueue { items: Vec<QueueItem>, start: usize },
     /// Append to the end of the queue without interrupting what is playing.
-    Enqueue(Vec<PathBuf>),
+    Enqueue(Vec<QueueItem>),
     Toggle,
     Next,
     Prev,
@@ -47,16 +67,18 @@ pub enum AudioCmd {
 #[derive(Clone, Serialize, Default)]
 pub struct PlaybackState {
     pub playing: bool,
+    /// True while the current track is being looked up or buffered.
+    pub loading: bool,
     /// Index into the current queue, or `None` when nothing is loaded.
     pub index: Option<usize>,
-    /// File currently loaded, so the UI can identify the track without mirroring the queue.
-    pub current_path: Option<String>,
+    /// Key of the current track (file path or `yt:<id>`).
+    pub current_key: Option<String>,
     pub queue_len: usize,
     pub position_ms: u64,
     pub duration_ms: Option<u64>,
     pub volume: f32,
     pub repeat: Repeat,
-    /// Last problem worth showing, e.g. an unreadable file or no audio device.
+    /// Last problem worth showing, e.g. an unplayable song or no audio device.
     pub error: Option<String>,
 }
 
@@ -66,53 +88,64 @@ pub struct Audio {
 }
 
 impl Audio {
-    pub fn spawn() -> Self {
+    pub fn spawn(resolver: Arc<Resolver>) -> Self {
         let (tx, rx) = mpsc::channel();
-        let state = Arc::new(Mutex::new(PlaybackState {
-            volume: 0.8,
-            ..Default::default()
-        }));
+        let state = Arc::new(Mutex::new(PlaybackState { volume: 0.8, ..Default::default() }));
         let shared = Arc::clone(&state);
         thread::Builder::new()
             .name("audio".into())
-            .spawn(move || Engine::new(shared).run(rx))
+            .spawn(move || Engine::new(shared, resolver).run(rx))
             .expect("failed to start audio thread");
         Self { tx, state }
     }
 
     pub fn send(&self, cmd: AudioCmd) {
-        // If the audio thread has died there is nothing useful to do with the error here;
-        // the next snapshot will still show the last state and any recorded error.
         let _ = self.tx.send(cmd);
     }
 
     pub fn snapshot(&self) -> PlaybackState {
-        self.state.lock().expect("audio state poisoned").clone()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
+}
+
+/// Result from a loader thread.
+struct Loaded {
+    token: u64,
+    result: Result<(SymphSource, Option<Arc<StreamBuffer>>), String>,
 }
 
 struct Engine {
     state: Arc<Mutex<PlaybackState>>,
+    resolver: Arc<Resolver>,
     // Kept alive for the lifetime of the thread: dropping the stream silences everything.
     _stream: Option<OutputStream>,
     handle: Option<OutputStreamHandle>,
     sink: Option<Sink>,
-    queue: Vec<PathBuf>,
+    queue: Vec<QueueItem>,
     index: Option<usize>,
     duration: Option<Duration>,
     volume: f32,
     repeat: Repeat,
     error: Option<String>,
+    /// Incremented on every load; results with an older token are discarded.
+    token: u64,
+    loading: bool,
+    /// Download buffer of the current online track, cancelled when it is replaced.
+    stream_buf: Option<Arc<StreamBuffer>>,
+    loaded_tx: Sender<Loaded>,
+    loaded_rx: Receiver<Loaded>,
 }
 
 impl Engine {
-    fn new(state: Arc<Mutex<PlaybackState>>) -> Self {
+    fn new(state: Arc<Mutex<PlaybackState>>, resolver: Arc<Resolver>) -> Self {
         let (stream, handle, error) = match OutputStream::try_default() {
             Ok((s, h)) => (Some(s), Some(h), None),
             Err(e) => (None, None, Some(format!("No audio output device: {e}"))),
         };
+        let (loaded_tx, loaded_rx) = mpsc::channel();
         Self {
             state,
+            resolver,
             _stream: stream,
             handle,
             sink: None,
@@ -122,15 +155,23 @@ impl Engine {
             volume: 0.8,
             repeat: Repeat::Off,
             error,
+            token: 0,
+            loading: false,
+            stream_buf: None,
+            loaded_tx,
+            loaded_rx,
         }
     }
 
     fn run(mut self, rx: Receiver<AudioCmd>) {
         loop {
-            match rx.recv_timeout(Duration::from_millis(200)) {
+            match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(cmd) => self.handle_cmd(cmd),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
+            }
+            while let Ok(done) = self.loaded_rx.try_recv() {
+                self.on_loaded(done);
             }
             self.advance_if_finished();
             self.publish();
@@ -139,15 +180,18 @@ impl Engine {
 
     fn handle_cmd(&mut self, cmd: AudioCmd) {
         match cmd {
-            AudioCmd::PlayQueue { paths, start } => {
-                self.queue = paths;
+            AudioCmd::PlayQueue { items, start } => {
+                self.queue = items;
                 if start < self.queue.len() {
                     self.load(start);
                 } else {
                     self.stop();
                 }
             }
-            AudioCmd::Enqueue(paths) => self.queue.extend(paths),
+            AudioCmd::Enqueue(items) => {
+                self.queue.extend(items);
+                self.prefetch_next();
+            }
             AudioCmd::Toggle => {
                 if let Some(sink) = &self.sink {
                     if sink.is_paused() {
@@ -160,11 +204,7 @@ impl Engine {
             AudioCmd::Next => self.step(1),
             AudioCmd::Prev => {
                 // Like most players: "previous" restarts the track unless you are near its start.
-                let near_start = self
-                    .sink
-                    .as_ref()
-                    .map(|s| s.get_pos() < Duration::from_secs(3))
-                    .unwrap_or(true);
+                let near_start = self.sink.as_ref().map(|s| s.get_pos() < Duration::from_secs(3)).unwrap_or(true);
                 if near_start {
                     self.step(-1);
                 } else if let Some(i) = self.index {
@@ -207,60 +247,92 @@ impl Engine {
         }
     }
 
-    /// Load and start queue entry `i`. Unreadable files are skipped rather than stalling.
+    /// Stops what is playing and starts opening queue entry `i` on a loader thread.
     fn load(&mut self, i: usize) {
-        let Some(handle) = &self.handle else { return };
+        let Some(item) = self.queue.get(i).cloned() else {
+            self.stop();
+            return;
+        };
+        self.drop_current();
+        self.token += 1;
+        self.index = Some(i);
+        self.loading = true;
+        self.error = None;
 
-        let mut i = i;
-        loop {
-            let Some(path) = self.queue.get(i).cloned() else {
-                self.stop();
-                return;
-            };
-            match open(&path) {
-                Ok(source) => {
-                    if let Some(old) = self.sink.take() {
-                        old.stop();
+        let token = self.token;
+        let tx = self.loaded_tx.clone();
+        let resolver = Arc::clone(&self.resolver);
+        thread::spawn(move || {
+            let result = open(&item, &resolver);
+            let _ = tx.send(Loaded { token, result });
+        });
+    }
+
+    fn on_loaded(&mut self, done: Loaded) {
+        if done.token != self.token {
+            // The user moved on while this was loading.
+            if let Ok((_, Some(buf))) = done.result {
+                buf.cancel();
+            }
+            return;
+        }
+        self.loading = false;
+        match done.result {
+            Ok((source, buf)) => {
+                let Some(handle) = &self.handle else { return };
+                let sink = match Sink::try_new(handle) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        self.error = Some(format!("Could not open audio output: {e}"));
+                        return;
                     }
-                    let sink = match Sink::try_new(handle) {
-                        Ok(s) => s,
-                        Err(e) => {
-                            self.error = Some(format!("Could not open audio output: {e}"));
-                            self.stop();
-                            return;
-                        }
-                    };
-                    self.duration = source.total_duration();
-                    sink.set_volume(self.volume);
-                    sink.append(source);
-                    self.sink = Some(sink);
-                    self.index = Some(i);
-                    self.error = None;
-                    return;
-                }
-                Err(e) => {
-                    self.error = Some(e);
-                    i += 1; // skip the bad file and try the next one
-                }
+                };
+                self.duration = source.total_duration();
+                sink.set_volume(self.volume);
+                sink.append(source);
+                self.sink = Some(sink);
+                self.stream_buf = buf;
+                self.prefetch_next();
+            }
+            Err(e) => {
+                self.error = Some(e);
+                // Skip the unplayable track instead of stalling the queue.
+                self.step(1);
             }
         }
     }
 
-    fn stop(&mut self) {
+    /// Look up the next online song's stream now, so it starts without waiting on yt-dlp.
+    fn prefetch_next(&self) {
+        let Some(i) = self.index else { return };
+        if let Some(QueueItem { source: ItemSource::Online(id), .. }) = self.queue.get(i + 1) {
+            self.resolver.prefetch(id.clone());
+        }
+    }
+
+    fn drop_current(&mut self) {
         if let Some(sink) = self.sink.take() {
             sink.stop();
         }
-        self.index = None;
+        if let Some(buf) = self.stream_buf.take() {
+            buf.cancel();
+        }
         self.duration = None;
+    }
+
+    fn stop(&mut self) {
+        self.drop_current();
+        self.token += 1; // invalidate any load in flight
+        self.loading = false;
+        self.index = None;
     }
 
     /// A finished track leaves the sink empty while not paused: move on to the next one.
     fn advance_if_finished(&mut self) {
-        let finished = self
-            .sink
-            .as_ref()
-            .map(|s| s.empty() && !s.is_paused())
-            .unwrap_or(false);
+        if self.loading {
+            return;
+        }
+        let finished = self.sink.as_ref().map(|s| s.empty() && !s.is_paused()).unwrap_or(false);
         if finished {
             match (self.repeat, self.index) {
                 (Repeat::One, Some(i)) => self.load(i),
@@ -270,15 +342,17 @@ impl Engine {
     }
 
     fn publish(&self) {
-        let mut st = self.state.lock().expect("audio state poisoned");
-        st.playing = self.sink.as_ref().map(|s| !s.is_paused() && !s.empty()).unwrap_or(false);
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.playing = !self.loading && self.sink.as_ref().map(|s| !s.is_paused() && !s.empty()).unwrap_or(false);
+        st.loading = self.loading;
         st.index = self.index;
-        st.current_path = self
-            .index
-            .and_then(|i| self.queue.get(i))
-            .map(|p| p.to_string_lossy().into_owned());
+        st.current_key = self.index.and_then(|i| self.queue.get(i)).map(|q| q.key.clone());
         st.queue_len = self.queue.len();
-        st.position_ms = self.sink.as_ref().map(|s| s.get_pos().as_millis() as u64).unwrap_or(0);
+        st.position_ms = if self.loading {
+            0
+        } else {
+            self.sink.as_ref().map(|s| s.get_pos().as_millis() as u64).unwrap_or(0)
+        };
         st.duration_ms = self.duration.map(|d| d.as_millis() as u64);
         st.volume = self.volume;
         st.repeat = self.repeat;
@@ -286,7 +360,25 @@ impl Engine {
     }
 }
 
-fn open(path: &PathBuf) -> Result<Decoder<BufReader<File>>, String> {
-    let file = File::open(path).map_err(|e| format!("Can't open {}: {e}", path.display()))?;
-    Decoder::new(BufReader::new(file)).map_err(|e| format!("Can't decode {}: {e}", path.display()))
+/// Opens a queue item into a decodable source. Runs on a loader thread; may block.
+fn open(item: &QueueItem, resolver: &Resolver) -> Result<(SymphSource, Option<Arc<StreamBuffer>>), String> {
+    match &item.source {
+        ItemSource::Local(path) => {
+            let file = File::open(path).map_err(|e| format!("Can't open {}: {e}", path.display()))?;
+            let ext = path.extension().and_then(|e| e.to_str());
+            let src = SymphSource::new(Box::new(file), ext).map_err(|e| format!("{}: {e}", path.display()))?;
+            Ok((src, None))
+        }
+        ItemSource::Online(id) => {
+            let url = resolver.resolve(id)?;
+            let buf = resolver.download(url);
+            match SymphSource::new(Box::new(StreamReader::new(Arc::clone(&buf))), Some("m4a")) {
+                Ok(src) => Ok((src, Some(buf))),
+                Err(e) => {
+                    buf.cancel();
+                    Err(e)
+                }
+            }
+        }
+    }
 }

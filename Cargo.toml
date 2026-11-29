@@ -5,15 +5,15 @@ resolver = "2"
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.77"
-license = "MIT"
+# GPL because the app links rustypipe (GPL-3.0). Anyone who receives the app is entitled to
+# its source under the same licence.
+license = "GPL-3.0-or-later"
 
 # Shared dependency versions, so the client and server can never disagree on a wire type.
 [workspace.dependencies]
 anyhow = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-thiserror = "2.0"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
