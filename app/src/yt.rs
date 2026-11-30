@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rustypipe::client::RustyPipe;
 use rustypipe::model::{AlbumItem, ArtistId, ArtistItem, Thumbnail, TrackItem, TrackType};
@@ -392,11 +392,34 @@ struct Runner {
 }
 
 /// Stream URLs stay valid for about six hours; reuse them well inside that.
+/// Used when a stream URL carries no `expire=` time.
 const URL_TTL: Duration = Duration::from_secs(4 * 3600);
+/// A URL is dropped this long before YouTube's stated expiry, so a song never starts on a URL
+/// that dies halfway through.
+const URL_MARGIN_SECS: u64 = 45 * 60;
+/// Songs looked up together in one yt-dlp run. Starting yt-dlp costs about a second, so a batch
+/// of three took about 5 s where three separate runs took about 8.
+const BATCH: usize = 4;
+
+fn unix_now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// When a stream URL stops being usable, in Unix seconds, from its `expire=` parameter.
+fn url_expiry(url: &str) -> u64 {
+    url.split(['?', '&'])
+        .find_map(|kv| kv.strip_prefix("expire="))
+        .and_then(|v| v.parse::<u64>().ok())
+        .map(|t| t.saturating_sub(URL_MARGIN_SECS))
+        .unwrap_or_else(|| unix_now() + URL_TTL.as_secs())
+}
 
 pub struct Resolver {
     runner: Option<Runner>,
-    cache: Mutex<HashMap<String, (String, Instant)>>,
+    /// Video id to (stream URL, usable until in Unix seconds). Saved to disk, so songs played
+    /// before a restart start without a lookup while their URLs last.
+    cache: Mutex<HashMap<String, (String, u64)>>,
+    cache_file: Mutex<Option<PathBuf>>,
     /// Songs with a yt-dlp lookup running, so a click waits for a hover's prefetch instead of
     /// starting a second lookup of the same song.
     inflight: Mutex<HashSet<String>>,
@@ -425,6 +448,7 @@ impl Resolver {
         Self {
             runner: Self::detect(),
             cache: Mutex::new(HashMap::new()),
+            cache_file: Mutex::new(None),
             inflight: Mutex::new(HashSet::new()),
             inflight_done: Condvar::new(),
             http: reqwest::Client::builder()
@@ -525,7 +549,39 @@ impl Resolver {
 
     fn cached(&self, id: &str) -> Option<String> {
         let cache = self.cache.lock().ok()?;
-        cache.get(id).filter(|(_, at)| at.elapsed() < URL_TTL).map(|(u, _)| u.clone())
+        cache.get(id).filter(|(_, until)| *until > unix_now()).map(|(u, _)| u.clone())
+    }
+
+    /// Loads saved stream URLs and keeps saving them to `path`.
+    pub fn use_cache_file(&self, path: PathBuf) {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(saved) = serde_json::from_str::<HashMap<String, (String, u64)>>(&text) {
+                let now = unix_now();
+                if let Ok(mut c) = self.cache.lock() {
+                    c.extend(saved.into_iter().filter(|(_, (_, until))| *until > now));
+                }
+            }
+        }
+        *self.cache_file.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
+    }
+
+    fn remember(&self, found: &HashMap<String, String>) {
+        if found.is_empty() {
+            return;
+        }
+        let snapshot = {
+            let Ok(mut c) = self.cache.lock() else { return };
+            let now = unix_now();
+            c.retain(|_, (_, until)| *until > now);
+            for (id, url) in found {
+                c.insert(id.clone(), (url.clone(), url_expiry(url)));
+            }
+            serde_json::to_string(&*c).ok()
+        };
+        let path = self.cache_file.lock().ok().and_then(|p| p.clone());
+        if let (Some(path), Some(json)) = (path, snapshot) {
+            let _ = std::fs::write(path, json);
+        }
     }
 
     /// Drops a cached stream URL, so the next lookup asks yt-dlp again.
@@ -582,58 +638,92 @@ impl Resolver {
     }
 
     fn run_ytdlp(&self, runner: &Runner, video_id: &str) -> Result<String, String> {
+        let (mut found, err) = self.run_ytdlp_batch(runner, &[video_id.to_string()]);
+        found.remove(video_id).ok_or(err)
+    }
+
+    /// Looks up one or more songs in a single yt-dlp run and caches what it finds. Returns the
+    /// URLs found and, for songs that failed, a readable reason from the last error.
+    fn run_ytdlp_batch(&self, runner: &Runner, ids: &[String]) -> (HashMap<String, String>, String) {
         let mut cmd = Command::new(&runner.program);
         cmd.args(&runner.prefix);
         // AAC in M4A only: the decoder has no Opus support, and YouTube always offers AAC.
         cmd.args(["-f", "bestaudio[ext=m4a][acodec^=mp4a]/bestaudio[acodec^=mp4a]"]);
-        cmd.args(["--no-warnings", "--no-playlist", "--no-progress", "--get-url"]);
+        cmd.args(["--no-warnings", "--no-playlist", "--no-progress", "--ignore-errors", "--simulate"]);
+        // The HLS playlist is never used, so don't download it.
+        cmd.args(["--extractor-args", "youtube:skip=hls"]);
+        cmd.args(["--print", "%(id)s %(url)s"]);
         if let Some(js) = &runner.js_runtime {
             cmd.args(["--js-runtimes", js]);
         }
-        cmd.arg(format!("https://music.youtube.com/watch?v={video_id}"));
+        for id in ids {
+            cmd.arg(format!("https://music.youtube.com/watch?v={id}"));
+        }
         no_window(&mut cmd);
 
-        let out = cmd.output().map_err(|e| format!("Couldn't run yt-dlp: {e}"))?;
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        let url = stdout.lines().map(str::trim).find(|l| l.starts_with("https://")).map(str::to_string);
-        match url {
-            Some(u) => {
-                if let Ok(mut c) = self.cache.lock() {
-                    c.insert(video_id.to_string(), (u.clone(), Instant::now()));
-                }
-                Ok(u)
-            }
-            None => {
-                let stderr = String::from_utf8_lossy(&out.stderr);
-                let line = stderr.lines().rev().find(|l| l.contains("ERROR")).unwrap_or("no stream URL returned").trim();
-                let line = line.trim_start_matches("ERROR:").trim();
-                Err(if line.contains("Sign in") || line.contains("age") {
-                    "This song is age-restricted on YouTube and can't be streamed.".into()
-                } else if line.contains("unavailable") || line.contains("Private") {
-                    "This song isn't available on YouTube.".into()
-                } else {
-                    format!("Couldn't get the stream: {line}")
-                })
-            }
-        }
+        let out = match cmd.output() {
+            Ok(o) => o,
+            Err(e) => return (HashMap::new(), format!("Couldn't run yt-dlp: {e}")),
+        };
+        let found: HashMap<String, String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|l| l.trim().split_once(' '))
+            .filter(|(id, url)| ids.iter().any(|i| i == id) && url.starts_with("https://"))
+            .map(|(id, url)| (id.to_string(), url.to_string()))
+            .collect();
+        self.remember(&found);
+
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let line = stderr.lines().rev().find(|l| l.contains("ERROR")).unwrap_or("no stream URL returned").trim();
+        let line = line.trim_start_matches("ERROR:").trim();
+        let reason = if line.contains("Sign in") || line.contains("age") {
+            "This song is age-restricted on YouTube and can't be streamed.".into()
+        } else if line.contains("unavailable") || line.contains("Private") {
+            "This song isn't available on YouTube.".into()
+        } else {
+            format!("Couldn't get the stream: {line}")
+        };
+        (found, reason)
     }
 
-    /// Looks up a song's stream in the background (the next song in the queue, or one the user
-    /// is hovering) so it starts without the yt-dlp delay. Only runs when the stream budget has
-    /// room right now, so it never delays a song the user actually clicked.
+    /// Looks up a song's stream in the background (one the user is hovering) so it starts
+    /// without the yt-dlp delay.
     pub fn prefetch(self: &Arc<Self>, video_id: String) {
-        if self.runner.is_none() || !valid_id(&video_id, 11, 11) || self.cached(&video_id).is_some() {
-            return;
+        self.prefetch_many(vec![video_id]);
+    }
+
+    /// Looks up the streams of the next songs together, in one yt-dlp run. Only uses the
+    /// stream budget that is free right now, so it never delays a song the user clicked.
+    pub fn prefetch_many(self: &Arc<Self>, ids: Vec<String>) {
+        let Some(runner) = self.runner.clone() else { return };
+        let mut batch: Vec<String> = Vec::new();
+        {
+            let Ok(mut inflight) = self.inflight.lock() else { return };
+            for id in ids {
+                if batch.len() >= BATCH {
+                    break;
+                }
+                if !valid_id(&id, 11, 11) || self.cached(&id).is_some() || inflight.contains(&id) || batch.contains(&id) {
+                    continue;
+                }
+                if !throttle::STREAMS.try_now() {
+                    break;
+                }
+                inflight.insert(id.clone());
+                batch.push(id);
+            }
         }
-        if self.inflight.lock().map(|s| s.contains(&video_id)).unwrap_or(true) {
-            return;
-        }
-        if !throttle::STREAMS.try_now() {
+        if batch.is_empty() {
             return;
         }
         let me = Arc::clone(self);
         std::thread::spawn(move || {
-            let _ = me.resolve_with(&video_id, false);
+            let _ = me.run_ytdlp_batch(&runner, &batch);
+            let mut inflight = me.inflight.lock().unwrap_or_else(|e| e.into_inner());
+            for id in &batch {
+                inflight.remove(id);
+            }
+            me.inflight_done.notify_all();
         });
     }
 
@@ -799,6 +889,26 @@ mod tests {
         let artist = rt.block_on(cat.artist(&artist_id)).unwrap();
         let json = serde_json::json!({ "home": home, "search": search, "album": album, "artist": artist });
         std::fs::write(out, serde_json::to_string_pretty(&json).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn url_expiry_reads_the_expire_param() {
+        assert_eq!(url_expiry("https://x.googlevideo.com/videoplayback?expire=1800000000&ei=a"), 1800000000 - URL_MARGIN_SECS);
+        let fallback = url_expiry("https://example.com/a.m4a");
+        assert!(fallback > unix_now() && fallback <= unix_now() + URL_TTL.as_secs());
+    }
+
+    #[test]
+    #[ignore = "network: runs yt-dlp"]
+    fn batch_lookup_finds_every_song() {
+        let r = Resolver::new();
+        let runner = r.runner.clone().expect("yt-dlp");
+        let ids: Vec<String> = ["fJ9rUzIMcZQ", "kPhpHvnnn0Q", "ekr2nIex040"].map(String::from).to_vec();
+        let started = Instant::now();
+        let (found, _) = r.run_ytdlp_batch(&runner, &ids);
+        println!("batch of {} in {:?}", ids.len(), started.elapsed());
+        assert_eq!(found.len(), ids.len());
+        assert!(ids.iter().all(|id| r.cached(id).is_some()));
     }
 
     #[test]

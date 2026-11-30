@@ -116,7 +116,7 @@ impl Throttle {
 pub static CATALOGUE: Throttle = Throttle::new(Duration::from_millis(350), 50, Duration::from_secs(30));
 
 /// Stream lookups via yt-dlp. One per song played, plus a prefetch of the next song.
-pub static STREAMS: Throttle = Throttle::new(Duration::from_millis(1200), 20, Duration::from_secs(45));
+pub static STREAMS: Throttle = Throttle::new(Duration::from_millis(500), 20, Duration::from_secs(45));
 
 #[cfg(test)]
 mod tests {

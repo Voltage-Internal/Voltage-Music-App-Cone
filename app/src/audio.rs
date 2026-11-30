@@ -308,11 +308,22 @@ impl Engine {
         }
     }
 
-    /// Look up the next online song's stream now, so it starts without waiting on yt-dlp.
+    /// Look up the next few online songs' streams now, in one batch, so moving on or skipping
+    /// ahead starts without waiting on yt-dlp.
     fn prefetch_next(&self) {
         let Some(i) = self.index else { return };
-        if let Some(QueueItem { source: ItemSource::Online(id), .. }) = self.queue.get(i + 1) {
-            self.resolver.prefetch(id.clone());
+        let ids: Vec<String> = self
+            .queue
+            .iter()
+            .skip(i + 1)
+            .take(8)
+            .filter_map(|q| match &q.source {
+                ItemSource::Online(id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect();
+        if !ids.is_empty() {
+            self.resolver.prefetch_many(ids);
         }
     }
 

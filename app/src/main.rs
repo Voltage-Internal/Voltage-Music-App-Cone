@@ -271,6 +271,7 @@ fn main() {
         .join("VoltagePlayer");
     let catalogue = Arc::new(Catalogue::new(&storage));
     resolver.auto_update(&storage);
+    resolver.use_cache_file(storage.join("stream-urls.json"));
 
     tauri::Builder::default()
         .manage(Audio::spawn(Arc::clone(&resolver)))
