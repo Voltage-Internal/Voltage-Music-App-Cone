@@ -3,7 +3,7 @@ members = ["shared", "app", "server"]
 resolver = "2"
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 # GPL because the app links rustypipe (GPL-3.0). Anyone who receives the app is entitled to
 # its source under the same licence.
