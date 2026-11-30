@@ -432,8 +432,8 @@ function goArtistOf(t) {
  * opts: { cover, album, artist, numbering: 'index' | 'trackno' }
  */
 function trackList(tracks, opts = {}) {
-  const { cover = true, album = false, artist = true, numbering = 'index' } = opts;
-  const wrap = h('div', { class: `tracks${album ? ' with-album' : ''}` });
+  const { cover = true, album = false, artist = true, numbering = 'index', cols = false } = opts;
+  const wrap = h('div', { class: `tracks${album ? ' with-album' : ''}${cols ? ' cols' : ''}` });
   tracks.forEach((t, i) => {
     const liked = S.liked.has(t.key);
     const num = numbering === 'trackno' ? (t.track_no ?? i + 1) : i + 1;
@@ -514,8 +514,14 @@ function playActions(tracks, { addToQueue = true } = {}) {
     addToQueue ? h('button', { class: 'btn', onclick: () => enqueue(tracks) }, h('span', { html: I.plus }), 'Add to queue') : null);
 }
 
+/** A heading whose last word carries the accent: "Top songs" reads Top + songs. */
+function twoTone(text) {
+  const i = text.lastIndexOf(' ');
+  return i < 0 ? [h('span', { text })] : [h('span', { text: text.slice(0, i + 1) }), h('span', { class: 'hl', text: text.slice(i + 1) })];
+}
+
 function section(title, content, more) {
-  return [h('div', { class: 'section-title' }, title, more ? h('button', { class: 'more', text: more.label, onclick: more.run }) : null), content];
+  return [h('div', { class: 'section-title' }, h('h2', null, ...twoTone(title)), more ? h('button', { class: 'more', text: more.label, onclick: more.run }) : null), content];
 }
 
 function banner(msg) {
@@ -533,19 +539,23 @@ function greeting() {
   return hr < 5 ? 'Good night' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
 }
 // Keeps the greeting right when the app stays open across an hour boundary.
-setInterval(() => { const el = $('home-greeting'); if (el) el.textContent = greeting(); }, 60_000);
+setInterval(() => { const el = $('home-greeting'); if (el) el.replaceChildren(...twoTone(greeting())); }, 60_000);
 
 function viewHome() {
-  const out = [h('div', { class: 'page-title', id: 'home-greeting', text: greeting() })];
+  const top = S.home ? S.home.top_tracks.map(trackFromYt) : [];
+  const out = [h('div', { class: 'hero' },
+    h('h1', { class: 'hero-title', id: 'home-greeting' }, ...twoTone(greeting())),
+    top.length ? h('div', { class: 'hero-actions' },
+      h('button', { class: 'btn primary', onclick: () => playTracks(top, 0) }, h('span', { html: I.playSm }), 'Play top songs'),
+      h('button', { class: 'btn square', html: I.shuffle, 'aria-label': 'Shuffle top songs', onclick: () => playTracks(top, Math.floor(Math.random() * top.length), { shuffle: true }) })) : null)];
   if (S.ytOk === false) out.push(banner(S.ytMsg));
 
   const recent = S.recent.slice(0, 10);
   if (recent.length) out.push(...section('Jump back in', h('div', { class: 'row-scroll' }, recent.map(recentCard))));
 
   if (S.home) {
-    const top = S.home.top_tracks.map(trackFromYt);
     const trending = S.home.trending.map(trackFromYt);
-    if (top.length) out.push(...section('Top songs', trackList(top.slice(0, 10), { album: true }), top.length > 10 ? { label: 'Play all', run: () => playTracks(top, 0) } : null));
+    if (top.length) out.push(...section('Top songs', trackList(top.slice(0, 12), { cols: true }), top.length > 12 ? { label: 'Play all', run: () => playTracks(top, 0) } : null));
     if (S.home.new_albums.length) out.push(...section('New releases', h('div', { class: 'row-scroll' }, S.home.new_albums.map((a) => albumCard(albumFromYt(a))))));
     if (trending.length) out.push(...section('Trending', h('div', { class: 'row-scroll' }, trending.map((t, i) => songCard(t, trending, i)))));
     if (S.home.artists.length) out.push(...section('Popular artists', h('div', { class: 'row-scroll' }, S.home.artists.map((a) => artistCard(artistFromYt(a))))));
@@ -1011,7 +1021,8 @@ function tick() {
     const sec = Math.floor(pos / 1000);
     if (sec !== lastSecond) {
       lastSecond = sec;
-      $('bar-time').textContent = !S.current ? '0:00 / 0:00' : S.pb.loading ? 'Loading…' : `${fmt(pos)} / ${fmt(dur)}`;
+      $('bar-pos').textContent = !S.current || S.pb.loading ? '0:00' : fmt(pos);
+      $('bar-time').textContent = !S.current ? '0:00' : S.pb.loading ? 'Loading…' : fmt(dur);
       $('np-pos').textContent = S.pb.loading ? '–:––' : fmt(pos);
       $('np-dur').textContent = fmt(dur);
     }
@@ -1025,7 +1036,8 @@ function onSeekInput(e) {
   const { dur } = currentPosition();
   const ms = (e.target.value / 1000) * dur;
   e.target.style.setProperty('--p', e.target.value / 10);
-  $('bar-time').textContent = `${fmt(ms)} / ${fmt(dur)}`;
+  $('bar-pos').textContent = fmt(ms);
+  $('bar-time').textContent = fmt(dur);
   $('np-pos').textContent = fmt(ms);
   $('bar-fill').style.width = `${e.target.value / 10}%`;
 }

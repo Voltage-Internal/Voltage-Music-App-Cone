@@ -66,7 +66,7 @@ function updateAccountButton() {
   const btn = $('rail-account');
   if (!btn) return;
   const me = S.account?.me;
-  btn.replaceChildren(me ? avatarEl(me, 'sm') : h('span', { html: I.user }), h('span', { class: 'name', text: me ? me.display_name : 'Sign in' }));
+  btn.replaceChildren(me ? avatarEl(me, 'sm') : h('span', { html: I.user }));
   btn.title = me ? `${me.display_name} (@${me.username})` : 'Sign in';
   btn.setAttribute('aria-label', btn.title);
   const pending = S.friends?.incoming?.length || 0;
