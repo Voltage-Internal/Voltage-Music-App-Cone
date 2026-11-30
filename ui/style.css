@@ -24,7 +24,7 @@ html, body {
   height: 100%;
   overflow: hidden;
   color: var(--text);
-  font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Ubuntu, Cantarell, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 /* Only the root gets a background: a body background would paint over the ambient layer,
@@ -102,7 +102,7 @@ input::placeholder { color: var(--faint); }
 /* ---------- Content ---------- */
 .content {
   position: fixed; top: 0; left: var(--rail); right: 0; bottom: 0;
-  overflow-y: auto; overflow-x: hidden;
+  overflow-y: auto; overflow-x: hidden; scroll-behavior: smooth;
   padding: calc(var(--titlebar) + 4px) 28px calc(var(--player-h) + 36px) 18px;
   outline: none;
 }
@@ -259,7 +259,7 @@ input::placeholder { color: var(--faint); }
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px;
   padding: 0 14px 0 10px;
   border-radius: 14px;
-  background: rgba(24, 24, 30, 0.72);
+  background: rgba(24, 24, 26, 0.72);
   backdrop-filter: blur(30px) saturate(1.4);
   border: 1px solid var(--line);
   box-shadow: 0 12px 40px rgba(0,0,0,0.4);
@@ -551,3 +551,14 @@ input[type="url"] {
 
 .along-chip { display: block; margin-top: 2px; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--accent); cursor: pointer; text-align: left; }
 .along-chip:hover { text-decoration: underline; }
+
+/* ---------- Motion: one easing curve, short durations ---------- */
+:root { --ease: cubic-bezier(0.2, 0.7, 0.2, 1); }
+#view.view-enter { animation: view-in 0.22s var(--ease); }
+@keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.cover img { opacity: 0; transition: opacity 0.3s var(--ease); }
+.cover img.loaded { opacity: 1; }
+.card .cover { transition: transform 0.2s var(--ease); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

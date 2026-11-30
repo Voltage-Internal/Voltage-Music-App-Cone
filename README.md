@@ -12,8 +12,16 @@ listening to. The design and the reasons behind it are in [ARCHITECTURE.md](ARCH
 | Your own files: folder scan, tags, cover art, synced `.lrc` lyrics | built |
 | Player: queue, shuffle, repeat, likes, recent albums | built |
 | Windows installer, with yt-dlp bundled and kept updated | built |
-| Accounts: sign-up, profiles with avatars and banners, friends, now playing | built |
-| Listening rooms | next |
+| Accounts: sign-up with email, profiles with avatars and banners, friends, now playing | built |
+| Listen along: join a friend's song at their second and follow them | built |
+| Playlists: import from YouTube links or pasted song lists | built |
+| Installers for Windows, macOS (Apple silicon, Intel) and Linux (AppImage, .deb) | built |
+| Listening rooms with a code | next |
+
+## Install it
+
+Download your installer from the latest GitHub release. [docs/INSTALL.md](docs/INSTALL.md) says
+which file fits your computer and how to install it on Windows, macOS and Linux.
 
 ## Run it while developing
 
