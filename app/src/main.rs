@@ -122,6 +122,11 @@ async fn yt_artist(cat: State<'_, Arc<Catalogue>>, id: String) -> Result<ArtistD
 }
 
 #[tauri::command]
+async fn synced_lyrics(cat: State<'_, Arc<Catalogue>>, title: String, artist: String, duration_ms: u64) -> Result<Option<String>, String> {
+    cat.synced_lyrics(&title, &artist, duration_ms).await
+}
+
+#[tauri::command]
 async fn yt_lyrics(cat: State<'_, Arc<Catalogue>>, id: String) -> Result<Option<String>, String> {
     cat.lyrics(&id).await
 }
@@ -344,6 +349,7 @@ fn main() {
             account_server,
             account_set_server,
             yt_playlist,
+            synced_lyrics,
             app_version,
             account_me,
             account_register,

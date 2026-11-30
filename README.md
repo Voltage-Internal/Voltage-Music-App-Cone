@@ -115,15 +115,17 @@ and every uploaded image.
 
 ## How streaming works
 
-- **Catalogue:** [rustypipe](https://codeberg.org/ThetaDev/rustypipe) handles search, albums,
-  artists, charts and lyrics.
-- **Stream URLs:** yt-dlp, run as a separate process. rustypipe's own stream extraction fails
-  against YouTube at the moment: its deobfuscator is out of date, and YouTube cuts off its iOS
-  client after about 2 MB without a PO token.
-- **Downloading:** the app asks for 2 MB ranges. YouTube slowed one long request to about
-  playback speed, and a 3 MB song took 90 seconds; ranged requests arrive at full speed.
-- **Decoding:** symphonia, without rodio's built-in decoder, which panics on YouTube's fragmented
-  MP4. Playback starts while the rest of the song downloads.
+[rustypipe](https://codeberg.org/ThetaDev/rustypipe) handles search, albums, artists and charts.
+yt-dlp, run as a separate process, finds each song's stream URL, because rustypipe's own stream
+extraction fails against YouTube at the moment: its deobfuscator is out of date, and YouTube cuts
+off its iOS client after about 2 MB without a PO token.
+
+The app downloads each stream in 2 MB ranges. YouTube slowed one long request to about playback
+speed, so a 3 MB song took 90 seconds, while ranged requests arrive at full speed. symphonia
+decodes the audio as it arrives; rodio's own decoder panics on YouTube's fragmented MP4.
+
+Lyrics come from [LRCLIB](https://lrclib.net) when it has a time-stamped version of the song, so
+each line lights up as it's sung, and from YouTube Music's plain text otherwise.
 
 The first song takes about 2.6 seconds from click to sound with a Python install of yt-dlp, and
 about 5 seconds with the bundled one; most of that is the yt-dlp lookup. Later songs start in

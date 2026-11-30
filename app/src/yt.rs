@@ -211,6 +211,17 @@ pub fn valid_id(id: &str, min: usize, max: usize) -> bool {
 pub struct Catalogue {
     rp: RustyPipe,
     home: Mutex<Option<(Instant, Home)>>,
+    http: reqwest::Client,
+}
+
+/// LRCLIB: a free, open database of time-stamped lyrics. YouTube Music's lyrics have no timings.
+const LRCLIB: &str = "https://lrclib.net/api";
+
+#[derive(serde::Deserialize)]
+struct LrcLibTrack {
+    #[serde(rename = "syncedLyrics")]
+    synced: Option<String>,
+    duration: Option<f64>,
 }
 
 const HOME_TTL: Duration = Duration::from_secs(30 * 60);
@@ -223,7 +234,12 @@ impl Catalogue {
             .timeout(Duration::from_secs(15))
             .build()
             .unwrap_or_else(|_| RustyPipe::new());
-        Self { rp, home: Mutex::new(None) }
+        let http = reqwest::Client::builder()
+            .user_agent(concat!("VoltagePlayer/", env!("CARGO_PKG_VERSION")))
+            .timeout(Duration::from_secs(10))
+            .build()
+            .unwrap_or_default();
+        Self { rp, home: Mutex::new(None), http }
     }
 
     pub async fn search(&self, q: &str) -> Result<SearchResults, String> {
@@ -395,6 +411,45 @@ impl Catalogue {
     }
 
     /// Plain-text lyrics from YouTube Music, when it has them.
+    /// Time-stamped (LRC) lyrics from LRCLIB, matched by title, first artist and length. `None`
+    /// when LRCLIB has no synced version within 3 seconds of the song's length.
+    pub async fn synced_lyrics(&self, title: &str, artist: &str, duration_ms: u64) -> Result<Option<String>, String> {
+        let artist = artist.split(',').next().unwrap_or(artist).trim();
+        if title.trim().is_empty() || artist.is_empty() {
+            return Ok(None);
+        }
+        let secs = (duration_ms / 1000).to_string();
+        let close = |t: &LrcLibTrack| duration_ms == 0 || t.duration.is_some_and(|d| (d - duration_ms as f64 / 1000.0).abs() <= 3.0);
+        let synced = |t: LrcLibTrack| t.synced.filter(|s| s.contains('[') && !s.trim().is_empty());
+
+        throttle::CATALOGUE.wait().await.map_err(err)?;
+        let mut get = vec![("track_name", title), ("artist_name", artist)];
+        if duration_ms > 0 {
+            get.push(("duration", secs.as_str()));
+        }
+        if let Ok(r) = self.http.get(format!("{LRCLIB}/get")).query(&get).send().await {
+            if r.status().is_success() {
+                if let Ok(t) = r.json::<LrcLibTrack>().await {
+                    if let Some(l) = synced(t) {
+                        return Ok(Some(l));
+                    }
+                }
+            }
+        }
+        // Titles often differ a little ("feat.", "Remastered"): search, and take the first synced
+        // result of about the right length.
+        throttle::CATALOGUE.wait().await.map_err(err)?;
+        let r = self
+            .http
+            .get(format!("{LRCLIB}/search"))
+            .query(&[("track_name", title), ("artist_name", artist)])
+            .send()
+            .await
+            .map_err(err)?;
+        let found: Vec<LrcLibTrack> = r.json().await.unwrap_or_default();
+        Ok(found.into_iter().filter(|t| close(t)).find_map(synced))
+    }
+
     pub async fn lyrics(&self, video_id: &str) -> Result<Option<String>, String> {
         if !valid_id(video_id, 11, 11) {
             return Err("Invalid track id".into());
@@ -969,6 +1024,16 @@ mod tests {
         let pl = rt.block_on(cat.playlist("PL4fGSI1pDJn688ebB8czINn0_nov50e3A")).unwrap();
         println!("{}: {} tracks", pl.name, pl.tracks.len());
         assert!(pl.tracks.len() > 50, "paging should go past the first page");
+    }
+
+    #[test]
+    #[ignore = "network: talks to LRCLIB"]
+    fn finds_synced_lyrics() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let cat = Catalogue::new(&std::env::temp_dir().join("voltage-test"));
+        let lrc = rt.block_on(cat.synced_lyrics("Blinding Lights", "The Weeknd", 200_000)).unwrap().expect("synced lyrics");
+        assert!(lrc.lines().filter(|l| l.starts_with('[')).count() > 20, "expected time-stamped lines");
+        assert!(rt.block_on(cat.synced_lyrics("zzqx no such song", "nobody qqq", 100_000)).unwrap().is_none());
     }
 
     #[test]

@@ -1101,10 +1101,21 @@ async function loadLyrics(t) {
   const key = t.key;
   let res = null;
   try {
-    if (t.kind === 'local') res = await invoke('lyrics', { path: t.id });
+    if (t.kind === 'local') {
+      res = await invoke('lyrics', { path: t.id });
+      if (!res?.synced) {
+        const lrc = await invoke('synced_lyrics', { title: t.title, artist: t.artist || '', durationMs: t.duration_ms || 0 }).catch(() => null);
+        if (lrc) res = { synced: true, text: lrc };
+      }
+    }
     else {
-      const text = await invoke('yt_lyrics', { id: t.id });
-      res = text ? { synced: false, text } : null;
+      // Time-stamped lyrics first, so lines follow the music; YouTube's plain text otherwise.
+      const lrc = await invoke('synced_lyrics', { title: t.title, artist: t.artist || '', durationMs: t.duration_ms || 0 }).catch(() => null);
+      if (lrc) res = { synced: true, text: lrc };
+      else {
+        const text = await invoke('yt_lyrics', { id: t.id });
+        res = text ? { synced: false, text } : null;
+      }
     }
   } catch {}
   if (S.current?.key !== key) return; // track changed while loading

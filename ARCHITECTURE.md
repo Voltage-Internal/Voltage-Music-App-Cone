@@ -9,10 +9,10 @@ are both written in Rust.
 Each copy of the app streams from YouTube Music over its own connection. Nobody running Voltage
 hosts or relays music, and the account server never handles audio.
 
-- **Catalogue:** rustypipe supplies search, albums, artists, charts and lyrics.
-- **Audio:** yt-dlp looks up a stream URL for each song. The app downloads that stream in 2 MB
-  ranges, and symphonia decodes it while the download continues.
-- **Your own files:** the app also plays a folder of music on your PC.
+rustypipe supplies search, albums, artists and charts. yt-dlp looks up a stream URL for each
+song; the app downloads that stream in 2 MB ranges and symphonia decodes it while the download
+continues. Time-stamped lyrics come from LRCLIB, with YouTube Music's plain lyrics as the
+fallback. The app also plays a folder of music on your PC.
 
 Streaming this way breaks YouTube's Terms of Service for each copy of the app. YouTube also
 changes its site from time to time, and streaming stops until yt-dlp catches up, so the app
@@ -24,17 +24,21 @@ the full catalogue with nobody hosting music.
 The account server in `server/` keeps accounts, profiles and friendships in one SQLite file, and
 stores uploaded avatars and banners in a folder beside it.
 
-- **Passwords:** the server hashes each one with Argon2id and keeps only the hash.
-- **Sessions:** signing in returns a random 32-byte token. The server stores the token's SHA-256
-  hash, so someone with a copy of the database can't sign in as anyone. The app keeps the token
-  in Windows Credential Manager.
-- **Rate limits:** one address gets 20 sign-in attempts a minute. Ten wrong passwords lock that
-  account for 15 minutes, whatever address they come from.
-- **Uploads:** the server decides a file's type from its first bytes and ignores what the upload
-  claims to be. It accepts PNG, JPEG, GIF and WebP, up to 4 MB for avatars and 8 MB for banners,
-  and saves each file under a random name.
-- **Now playing:** your friends see what you play and strangers see nothing. For a local file,
-  friends get the title and artist; the file's path stays on your PC.
+The server hashes each password with Argon2id and keeps only the hash. Signing in returns a
+random 32-byte token, and the server stores only the token's SHA-256 hash, so a copy of the
+database can't be used to sign in as anyone. The app keeps the token in the system's password
+store: Credential Manager on Windows, Keychain on macOS, the Secret Service on Linux.
+
+New accounts need an email, which stays private and is never shown on a profile. One address
+gets 20 sign-in attempts a minute and 240 requests a minute overall, and ten wrong passwords
+lock an account for 15 minutes whatever address they come from.
+
+Uploads are typed by their first bytes, not by what the upload claims to be. The server accepts
+PNG, JPEG, GIF and WebP, up to 4 MB for avatars and 8 MB for banners, and saves each file under
+a random name.
+
+Your friends see what you play and strangers see nothing. For a local file, friends get the
+title and artist; the file's path stays on your PC.
 
 The app sends all account requests from its Rust side. The page's content security policy can
 then stay locked down without knowing the server's address, and JavaScript never sees the token.
@@ -51,6 +55,12 @@ trusts the proxy's client-address header only on connections from localhost.
 | An AWS EC2 t3.micro with Caddy (`scripts/aws/`) | About $13 a month after free credits | You keep it updated |
 
 Music keeps working in both cases. Only sign-in, profiles and friends need the server.
+
+## Listen along
+
+Now playing carries your position and whether you're paused, and the server adds how long ago
+each update arrived. A friend who presses play on your profile joins at your second, then the
+app checks every 10 seconds and follows your song changes, pauses and seeks.
 
 ## Listening rooms (next)
 

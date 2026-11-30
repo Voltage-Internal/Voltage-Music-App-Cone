@@ -138,6 +138,7 @@ Nothing here we need to say`;
     default_music_dir: () => 'C:\\Users\\you\\Music',
     scan_library: async () => { await wait(300); return local; },
     lyrics: () => null,
+    synced_lyrics: () => null,
     yt_status: () => null,
     yt_prefetch: () => null,
     app_version: () => 'preview',

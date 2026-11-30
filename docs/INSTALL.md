@@ -42,14 +42,14 @@ macOS 11 Big Sur or later is needed.
 
 ## Linux
 
-**AppImage**, for any distribution:
+The AppImage runs on any distribution:
 
 ```
 chmod +x "Voltage.Player_"*.AppImage
 ./"Voltage.Player_"*.AppImage
 ```
 
-**Debian, Ubuntu and derivatives:**
+On Debian, Ubuntu and their derivatives, install the .deb:
 
 ```
 sudo apt install ./"Voltage.Player_"*_amd64.deb
