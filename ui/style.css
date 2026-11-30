@@ -542,3 +542,9 @@ input[type="url"] {
 .server-details summary { cursor: pointer; color: var(--muted, #a1a1aa); font-size: 13px; width: max-content; }
 .server-details summary:hover { color: var(--text, #fff); }
 .server-details p { margin: 10px 0 8px; }
+
+.actions-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
+.actions-row .actions { margin: 0; }
+.missing { margin-top: 24px; color: var(--muted); }
+.missing summary { cursor: pointer; width: max-content; }
+.missing ul { margin: 8px 0 0; padding-left: 20px; line-height: 1.7; }

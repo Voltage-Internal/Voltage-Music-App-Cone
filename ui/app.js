@@ -354,7 +354,7 @@ function render() {
   const section = ['album', 'artist'].includes(v) ? (S.view.arg?.startsWith('local:') ? 'library' : 'search') : v === 'liked' ? 'library' : v;
   for (const b of document.querySelectorAll('.rail-btn')) b.classList.toggle('active', b.dataset.view === section);
   $('rail-account')?.classList.toggle('active', v === 'profile' && S.view.arg === S.account?.me?.username);
-  const views = { home: viewHome, search: viewSearch, library: viewLibrary, album: viewAlbum, artist: viewArtist, liked: viewLiked, settings: viewSettings, friends: viewFriends, profile: viewProfile };
+  const views = { home: viewHome, search: viewSearch, library: viewLibrary, album: viewAlbum, artist: viewArtist, liked: viewLiked, playlist: viewPlaylist, settings: viewSettings, friends: viewFriends, profile: viewProfile };
   $('view').replaceChildren(...[].concat((views[v] || viewHome)()).filter(Boolean));
   ambientForView();
   highlightRows();
@@ -622,9 +622,11 @@ function viewLibrary() {
       content = list.length ? h('div', { class: 'grid' }, list.map((a) => artistCard(artistFromLocal(a)))) : h('div', { class: 'empty', text: hasFiles ? 'No artists match.' : 'No music files yet.' });
     } else {
       const albums = S.lib.albums.filter((a) => !q || matches(a.title, a.artist)).map(albumFromLocal);
-      const showLiked = f === 'all' && (!q || 'liked songs'.includes(q));
-      content = h('div', { class: 'grid' }, [showLiked ? likedCard() : null, ...albums.map(albumCard)]);
-      if (!albums.length && !showLiked) content = h('div', { class: 'empty', text: 'Nothing matches.' });
+      const showLiked = (f === 'all' || f === 'playlists') && (!q || 'liked songs'.includes(q));
+      const lists = f === 'albums' ? [] : playlists().filter((p) => !q || matches(p.name));
+      const shownAlbums = f === 'playlists' ? [] : albums;
+      content = h('div', { class: 'grid' }, [showLiked ? likedCard() : null, ...lists.map(playlistCard), ...shownAlbums.map(albumCard)]);
+      if (!shownAlbums.length && !lists.length && !showLiked) content = h('div', { class: 'empty', text: 'Nothing matches.' });
     }
     body.replaceChildren(content);
     if (!hasFiles && f !== 'songs') {
@@ -635,8 +637,9 @@ function viewLibrary() {
 
   const chip = (key, label) => h('button', { class: `chip${S.libFilter === key ? ' active' : ''}`, text: label, onclick: () => { S.libFilter = key; save('libFilter', key); render(); } });
   const toolbar = h('div', { class: 'toolbar' },
-    chip('all', 'All'), chip('albums', 'Albums'), chip('artists', 'Artists'), chip('songs', 'Songs'),
+    chip('all', 'All'), chip('playlists', 'Playlists'), chip('albums', 'Albums'), chip('artists', 'Artists'), chip('songs', 'Songs'),
     h('div', { class: 'spacer' }),
+    h('button', { class: 'btn', onclick: openImport }, h('span', { html: I.plus }), 'Import playlist'),
     searchBox('Search your library', S.libQuery, (e) => { S.libQuery = e.target.value; fill(); }));
 
   fill();

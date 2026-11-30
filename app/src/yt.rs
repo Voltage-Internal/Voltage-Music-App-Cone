@@ -75,6 +75,17 @@ pub struct SearchResults {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct PlaylistDetail {
+    pub id: String,
+    pub name: String,
+    pub cover: Option<String>,
+    pub tracks: Vec<OnlineTrack>,
+}
+
+/// Imports stop here; YouTube pages playlists 100 songs at a time, one request per page.
+const PLAYLIST_MAX: usize = 500;
+
+#[derive(Debug, Clone, Serialize)]
 pub struct AlbumDetail {
     pub album: OnlineAlbum,
     pub tracks: Vec<OnlineTrack>,
@@ -270,6 +281,30 @@ impl Catalogue {
                 kind: format!("{:?}", a.album_type).to_lowercase(),
             },
             tracks,
+        })
+    }
+
+    /// A YouTube or YouTube Music playlist, up to [`PLAYLIST_MAX`] songs. Each page of 100 is
+    /// a separate request, and each waits its turn in the catalogue budget.
+    pub async fn playlist(&self, id: &str) -> Result<PlaylistDetail, String> {
+        if !valid_id(id, 10, 64) {
+            return Err("That doesn't look like a playlist link.".into());
+        }
+        let query = self.rp.query();
+        throttle::CATALOGUE.wait().await.map_err(err)?;
+        let mut pl = query.music_playlist(id).await.map_err(err)?;
+        while pl.tracks.items.len() < PLAYLIST_MAX {
+            throttle::CATALOGUE.wait().await.map_err(err)?;
+            match pl.tracks.extend(&query).await {
+                Ok(true) => {}
+                _ => break,
+            }
+        }
+        Ok(PlaylistDetail {
+            id: pl.id.clone(),
+            name: pl.name.clone(),
+            cover: thumb(&pl.thumbnail, 544),
+            tracks: pl.tracks.items.iter().take(PLAYLIST_MAX).map(|t| track(t, None, None)).collect(),
         })
     }
 
@@ -889,6 +924,16 @@ mod tests {
         let artist = rt.block_on(cat.artist(&artist_id)).unwrap();
         let json = serde_json::json!({ "home": home, "search": search, "album": album, "artist": artist });
         std::fs::write(out, serde_json::to_string_pretty(&json).unwrap()).unwrap();
+    }
+
+    #[test]
+    #[ignore = "network: talks to YouTube Music"]
+    fn imports_a_long_playlist() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let cat = Catalogue::new(&std::env::temp_dir().join("voltage-test"));
+        let pl = rt.block_on(cat.playlist("PL4fGSI1pDJn688ebB8czINn0_nov50e3A")).unwrap();
+        println!("{}: {} tracks", pl.name, pl.tracks.len());
+        assert!(pl.tracks.len() > 50, "paging should go past the first page");
     }
 
     #[test]
