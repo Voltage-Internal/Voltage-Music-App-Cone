@@ -30,7 +30,7 @@ impl Server {
         let r = self
             .http
             .post(self.url("/auth/register"))
-            .json(&json!({ "username": username, "password": "correct horse", "display_name": username.to_uppercase() }))
+            .json(&json!({ "username": username, "password": "correct horse", "display_name": username.to_uppercase(), "email": format!("{username}@example.com") }))
             .send()
             .await
             .unwrap();
@@ -60,8 +60,17 @@ async fn register_login_logout() {
     assert_eq!(alice.profile.relation, Relation::Me);
 
     // Same name again, in a different case, is taken.
-    let r = s.http.post(s.url("/auth/register")).json(&json!({ "username": "Alice", "password": "another pass" })).send().await.unwrap();
+    let r = s.http.post(s.url("/auth/register")).json(&json!({ "username": "Alice", "password": "another pass", "email": "other@example.com" })).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::CONFLICT);
+
+    // New accounts need an email, one account per address, in any case.
+    let r = s.http.post(s.url("/auth/register")).json(&json!({ "username": "dave", "password": "longenough" })).send().await.unwrap();
+    assert!(error_of(r).await.contains("email"));
+    let r = s.http.post(s.url("/auth/register")).json(&json!({ "username": "dave", "password": "longenough", "email": "not-an-email" })).send().await.unwrap();
+    assert!(error_of(r).await.contains("doesn't look like an email"));
+    let r = s.http.post(s.url("/auth/register")).json(&json!({ "username": "dave", "password": "longenough", "email": " ALICE@Example.com " })).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    assert!(error_of(r).await.contains("email already has an account"));
 
     // Bad input is rejected with a readable reason.
     let r = s.http.post(s.url("/auth/register")).json(&json!({ "username": "x", "password": "longenough" })).send().await.unwrap();

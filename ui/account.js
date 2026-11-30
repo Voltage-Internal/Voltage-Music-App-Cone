@@ -6,6 +6,7 @@
 // the session token.
 
 const USERNAME_RE = /^[a-z0-9_.]{3,20}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Base URL of the voltage:// protocol, built by hand so `img/<name>` isn't percent-encoded. */
 function voltageBase() {
@@ -43,14 +44,16 @@ async function accountStart() {
   try {
     const saved = load('server', null);
     if (saved) await invoke('account_set_server', { url: saved });
-    const [server] = await invoke('account_server');
+    const [server, hasSession] = await invoke('account_server');
     S.account.server = server;
+    S.account.hasSession = hasSession;
     S.account.me = server ? await invoke('account_me') : null;
   } catch (e) {
     console.warn('account:', e);
   }
   S.account.ready = true;
   updateAccountButton();
+  requireAccount();
   if (S.account.me) refreshFriends();
   // Friend requests and who's listening change on their own; check once a minute.
   setInterval(() => { if (S.account.me) refreshFriends(); }, 60_000);
@@ -83,9 +86,18 @@ async function refreshFriends() {
 
 function signedOut() {
   S.account.me = null;
+  S.account.hasSession = false;
   S.friends = null;
   updateAccountButton();
   render();
+  requireAccount();
+}
+
+// Voltage needs an account. With no sign-in, the sign-up window opens and can't be closed.
+// Someone with a saved session whose server is briefly unreachable isn't locked out.
+function requireAccount() {
+  if (!S.account?.ready || !S.account.server || S.account.me || S.account.hasSession) return;
+  openAuth('create', { locked: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -126,12 +138,13 @@ function sinceText(unix) {
 // Modal
 // ---------------------------------------------------------------------------
 
-function openModal(title, body, { wide = false } = {}) {
+function openModal(title, body, { wide = false, locked = false } = {}) {
   const box = $('modal');
+  S.modalLocked = locked;
   const card = h('div', { class: `modal${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
     h('div', { class: 'modal-head' },
       h('h2', { text: title }),
-      h('button', { class: 'icon-btn', html: I.close, 'aria-label': 'Close', onclick: closeModal })),
+      locked ? null : h('button', { class: 'icon-btn', html: I.close, 'aria-label': 'Close', onclick: closeModal })),
     body);
   box.replaceChildren(card);
   box.hidden = false;
@@ -139,6 +152,7 @@ function openModal(title, body, { wide = false } = {}) {
 }
 
 function closeModal() {
+  S.modalLocked = false;
   $('modal').hidden = true;
   $('modal').replaceChildren();
 }
@@ -151,11 +165,12 @@ function field(label, input, hint) {
 // Sign in / create account
 // ---------------------------------------------------------------------------
 
-function openAuth(mode = 'signin') {
+function openAuth(mode = 'signin', { locked = false } = {}) {
   const needsServer = !S.account.server;
   const server = h('input', { type: 'url', placeholder: 'https://voltage.example.com', value: S.account.server || '', spellcheck: 'false' });
   const username = h('input', { type: 'text', autocomplete: 'username', spellcheck: 'false', maxlength: '20' });
   const display = h('input', { type: 'text', maxlength: '32', placeholder: 'How your name appears' });
+  const email = h('input', { type: 'email', autocomplete: 'email', spellcheck: 'false', maxlength: '254', placeholder: 'you@example.com' });
   const password = h('input', { type: 'password', autocomplete: mode === 'signin' ? 'current-password' : 'new-password', maxlength: '128' });
   const err = h('div', { class: 'form-error', role: 'alert' });
   const submit = h('button', { class: 'btn accent block', type: 'submit', text: mode === 'signin' ? 'Sign in' : 'Create account' });
@@ -169,6 +184,7 @@ function openAuth(mode = 'signin') {
       err.textContent = '';
       const u = username.value.trim();
       if (!USERNAME_RE.test(u)) { err.textContent = 'Usernames are 3 to 20 characters: lowercase letters, numbers, _ and .'; return; }
+      if (mode === 'create' && !EMAIL_RE.test(email.value.trim())) { err.textContent = 'Add a valid email address.'; return; }
       if (password.value.length < 8) { err.textContent = 'Use at least 8 characters for your password.'; return; }
       submit.disabled = true;
       submit.innerHTML = I.spin;
@@ -180,7 +196,8 @@ function openAuth(mode = 'signin') {
         }
         S.account.me = mode === 'signin'
           ? await invoke('account_login', { username: u, password: password.value })
-          : await invoke('account_register', { username: u, password: password.value, displayName: display.value.trim() || null });
+          : await invoke('account_register', { username: u, password: password.value, displayName: display.value.trim() || null, email: email.value.trim() });
+        S.account.hasSession = true;
         closeModal();
         toast(mode === 'signin' ? `Signed in as @${S.account.me.username}` : `Welcome to Voltage, ${S.account.me.display_name}`);
         updateAccountButton();
@@ -196,15 +213,16 @@ function openAuth(mode = 'signin') {
   },
     needsServer ? field('Server address', server, 'Ask whoever runs your Voltage server for this.') : null,
     field('Username', username),
+    mode === 'create' ? field('Email', email, 'Needed to create an account. It stays private.') : null,
     mode === 'create' ? field('Display name', display, 'Optional. You can change it later.') : null,
     field('Password', password, mode === 'create' ? 'At least 8 characters.' : null),
     err,
     submit,
     h('div', { class: 'form-switch' },
       mode === 'signin' ? 'New to Voltage? ' : 'Already have an account? ',
-      h('button', { type: 'button', class: 'link accent-link', text: mode === 'signin' ? 'Create an account' : 'Sign in', onclick: () => openAuth(mode === 'signin' ? 'create' : 'signin') })));
+      h('button', { type: 'button', class: 'link accent-link', text: mode === 'signin' ? 'Create an account' : 'Sign in', onclick: () => openAuth(mode === 'signin' ? 'create' : 'signin', { locked }) })));
 
-  openModal(mode === 'signin' ? 'Sign in to Voltage' : 'Create your account', form);
+  openModal(mode === 'signin' ? 'Sign in to Voltage' : 'Create your account', form, { locked });
 }
 
 async function signOut() {
@@ -529,6 +547,8 @@ function wireAccount() {
     else if (!S.account.server) go('settings');
     else openAuth('signin');
   });
-  $('modal').addEventListener('mousedown', (e) => { if (e.target === $('modal')) closeModal(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('modal').hidden) { e.stopImmediatePropagation(); closeModal(); } }, true);
+  $('modal').addEventListener('mousedown', (e) => { if (e.target === $('modal') && !S.modalLocked) closeModal(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('modal').hidden) { e.stopImmediatePropagation(); if (!S.modalLocked) closeModal(); }
+  }, true);
 }

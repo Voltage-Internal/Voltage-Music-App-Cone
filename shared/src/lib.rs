@@ -17,6 +17,7 @@ pub mod limits {
     pub const PASSWORD_MAX: usize = 128;
     pub const DISPLAY_NAME_MAX: usize = 32;
     pub const BIO_MAX: usize = 300;
+    pub const EMAIL_MAX: usize = 254;
     pub const AVATAR_BYTES_MAX: usize = 4 * 1024 * 1024;
     pub const BANNER_BYTES_MAX: usize = 8 * 1024 * 1024;
 }
@@ -25,6 +26,19 @@ pub mod limits {
 pub fn valid_username(name: &str) -> bool {
     (limits::USERNAME_MIN..=limits::USERNAME_MAX).contains(&name.len())
         && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+}
+
+/// A plain shape check: one `@`, something before it, a dotted domain after it, no spaces.
+/// Whether the address receives mail isn't checked.
+pub fn valid_email(email: &str) -> bool {
+    let Some((local, domain)) = email.split_once('@') else { return false };
+    email.len() <= limits::EMAIL_MAX
+        && !local.is_empty()
+        && !domain.contains('@')
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && !email.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 /// How the person viewing a profile relates to its owner.
@@ -89,6 +103,10 @@ pub struct RegisterRequest {
     pub username: String,
     pub password: String,
     pub display_name: Option<String>,
+    /// Required for new accounts. Optional on the wire so an old app gets a clear error
+    /// instead of a parse failure. Never shown on profiles.
+    #[serde(default)]
+    pub email: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -179,6 +197,16 @@ pub enum ServerMessage {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn email_shapes() {
+        for ok in ["a@b.co", "first.last+tag@mail.example.org"] {
+            assert!(super::valid_email(ok), "{ok}");
+        }
+        for bad in ["", "a", "a@b", "@b.co", "a@@b.co", "a b@c.co", "a@.co", "a@b.co."] {
+            assert!(!super::valid_email(bad), "{bad}");
+        }
+    }
+
     use super::*;
 
     #[test]

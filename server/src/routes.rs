@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use voltage_shared::{
-    limits, valid_username, FriendsList, LoginRequest, NowPlaying, NowPlayingUpdate, Profile, ProfileUpdate,
+    limits, valid_email, valid_username, FriendsList, LoginRequest, NowPlaying, NowPlayingUpdate, Profile, ProfileUpdate,
     RegisterRequest, Session,
 };
 
@@ -100,7 +100,7 @@ async fn register(
     Json(req): Json<RegisterRequest>,
 ) -> Result<Json<Session>, ApiErr> {
     let ip = client_ip(addr, &headers);
-    if !st.limiter.allow(&format!("register:{ip}"), 5, Duration::from_secs(3600)) {
+    if !st.limiter.allow(&format!("register:{ip}"), 10, Duration::from_secs(3600)) {
         return Err(ApiErr::too_many());
     }
     let username = req.username.trim().to_lowercase();
@@ -112,6 +112,13 @@ async fn register(
         )));
     }
     check_password(&req.password)?;
+    let email = req.email.as_deref().unwrap_or("").trim().to_lowercase();
+    if email.is_empty() {
+        return Err(ApiErr::bad("Add your email to create an account. If you don't see an email box, update Voltage Player."));
+    }
+    if !valid_email(&email) {
+        return Err(ApiErr::bad("That doesn't look like an email address."));
+    }
     let display = clean_text(req.display_name.as_deref().unwrap_or(&username), limits::DISPLAY_NAME_MAX, false, "Display name")?;
     let display = if display.is_empty() { username.clone() } else { display };
 
@@ -122,7 +129,7 @@ async fn register(
         .db
         .call(move |c| {
             let tx = c.transaction()?;
-            let id = db::insert_user(&tx, &username, &hash, &display)?;
+            let id = db::insert_user(&tx, &username, &email, &hash, &display)?;
             db::create_session(&tx, &th, id)?;
             let p = own_profile(&tx, id)?;
             tx.commit()?;
