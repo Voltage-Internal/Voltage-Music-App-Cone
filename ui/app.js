@@ -360,6 +360,7 @@ function render() {
   const v = S.view.name;
   const section = ['album', 'artist'].includes(v) ? (S.view.arg?.startsWith('local:') ? 'library' : 'search') : v === 'liked' ? 'library' : v;
   for (const b of document.querySelectorAll('.rail-btn')) b.classList.toggle('active', b.dataset.view === section);
+  renderSidebar();
   $('rail-account')?.classList.toggle('active', v === 'profile' && S.view.arg === S.account?.me?.username);
   const views = { home: viewHome, search: viewSearch, library: viewLibrary, album: viewAlbum, artist: viewArtist, liked: viewLiked, playlist: viewPlaylist, settings: viewSettings, friends: viewFriends, profile: viewProfile };
   $('view').replaceChildren(...[].concat((views[v] || viewHome)()).filter(Boolean));
@@ -1223,6 +1224,8 @@ function wire() {
     b.addEventListener('click', () => go(b.dataset.view));
   }
   wireAccount();
+  $('side-import').innerHTML = I.plus;
+  $('side-import').addEventListener('click', openImport);
   icon('wc-min', I.wcMin); icon('wc-max', I.wcMax); icon('wc-close', I.wcClose);
   icon('bar-prev', I.prev); icon('bar-next', I.next); icon('bar-play', I.play);
   icon('bar-shuffle', I.shuffle); icon('bar-repeat', I.repeat); icon('bar-queue', I.queue); icon('bar-np', I.expand);

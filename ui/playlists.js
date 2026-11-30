@@ -12,6 +12,20 @@ function playlists() {
 
 function savePlaylists() {
   save('playlists', S.playlists);
+  renderSidebar();
+}
+
+/** Liked Songs and your playlists, in the sidebar. */
+function renderSidebar() {
+  const box = $('side-playlists');
+  if (!box) return;
+  const v = S.view || {};
+  const item = (active, art, label, onclick) =>
+    h('button', { class: `side-pl${active ? ' active' : ''}`, onclick, title: label }, art, h('span', { text: label }));
+  const rows = [item(v.name === 'liked', likedCover(), 'Liked Songs', () => go('liked'))];
+  for (const p of playlists()) rows.push(item(v.name === 'playlist' && v.arg === p.id, playlistCover(p), p.name, () => go('playlist', p.id)));
+  if (rows.length === 1) rows.push(h('div', { class: 'side-empty', text: 'Import a playlist with +' }));
+  box.replaceChildren(...rows);
 }
 
 const playlistTracks = (p) => p.tracks.map((t) => S.tracks.get(t.key) || register({ ...t }));
