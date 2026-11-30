@@ -127,9 +127,6 @@ input::placeholder { color: var(--faint); }
 .search-wrap { position: relative; }
 .search-wrap input { padding-left: 34px; }
 .search-wrap svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
-.seg { display: flex; gap: 2px; }
-.seg .icon-btn { width: 38px; height: 36px; border-radius: 9px; background: var(--glass); }
-.seg .icon-btn.active { background: var(--glass-hover); color: var(--text); }
 
 /* ---------- Cards ---------- */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 22px 20px; }
@@ -168,8 +165,6 @@ input::placeholder { color: var(--faint); }
   background: linear-gradient(160deg, #2a2a2c, #18181a);
 }
 .cover.liked svg { width: 42%; height: 42%; }
-.cover-collage { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
-.cover-collage > * { width: 100%; height: 100%; border-radius: 0; box-shadow: none; }
 
 /* ---------- Detail header (album / artist / liked) ---------- */
 .detail-head { display: flex; gap: 26px; align-items: flex-end; margin: 10px 0 22px; }
@@ -369,7 +364,6 @@ body.queue-open .content { right: 346px; }
 /* ---------- Empty / welcome ---------- */
 .empty { text-align: center; padding: 70px 20px; color: var(--muted); }
 .empty h2 { color: var(--text); font-size: 24px; margin: 18px 0 8px; }
-.empty .logo-big { width: 72px; height: 72px; border-radius: 18px; }
 .folder-form { display: flex; gap: 8px; justify-content: center; margin-top: 22px; }
 .folder-form input { width: min(460px, 60vw); }
 .settings-card { max-width: 620px; border-radius: 14px; background: var(--glass); padding: 20px 22px; margin-bottom: 14px; }
@@ -381,7 +375,6 @@ body.queue-open .content { right: 346px; }
 
 .search-hero input { width: 100%; max-width: 640px; font-size: 18px; padding: 14px 16px 14px 46px; border-radius: 14px; }
 .search-hero .search-wrap svg { left: 16px; }
-.artist-chips { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* ---------- Online catalogue ---------- */
 .spinner {

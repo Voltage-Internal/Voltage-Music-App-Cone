@@ -1,6 +1,7 @@
 // Hide the console window in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod update;
 mod account;
 mod audio;
 mod library;
@@ -138,6 +139,20 @@ async fn yt_lyrics(cat: State<'_, Arc<Catalogue>>, id: String) -> Result<Option<
 type Acct<'a> = State<'a, Arc<Account>>;
 
 /// The configured server address (or the one baked into this build) and whether a session is stored.
+#[tauri::command]
+async fn update_check() -> Result<Option<update::UpdateInfo>, String> {
+    update::check().await
+}
+
+/// Installs the newest release; on Windows the app quits so the installer can replace it.
+#[tauri::command]
+async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
+    if update::install().await? {
+        app.exit(0);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
@@ -351,6 +366,8 @@ fn main() {
             yt_playlist,
             synced_lyrics,
             app_version,
+            update_check,
+            update_install,
             account_me,
             account_register,
             account_login,

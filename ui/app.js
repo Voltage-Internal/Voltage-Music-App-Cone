@@ -753,6 +753,30 @@ function viewLiked() {
   ];
 }
 
+function updateRow() {
+  const u = S.update;
+  const status = h('span', { class: 'field-hint', text: u ? `Version ${u.version} is out.` : 'Up to date.' });
+  const btn = h('button', { class: `btn${u ? ' accent' : ''}`, text: u ? (u.installs_itself ? 'Update now' : 'Download update') : 'Check for updates' });
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      if (!S.update) {
+        status.textContent = 'Checking…';
+        S.update = await invoke('update_check');
+        render();
+        if (!S.update) toast('You have the newest version');
+        return;
+      }
+      status.textContent = S.update.installs_itself ? 'Downloading…' : 'Opening the download page…';
+      await invoke('update_install');
+    } catch (e) {
+      status.textContent = String(e);
+    }
+    btn.disabled = false;
+  });
+  return h('div', { class: 'form-row', style: 'margin:8px 0 12px' }, btn, status);
+}
+
 function viewSettings() {
   const input = h('input', { type: 'text', value: S.folder, spellcheck: 'false', placeholder: 'C:\\Users\\you\\Music' });
   const totalMs = S.lib.tracks.reduce((n, t) => n + t.duration_ms, 0);
@@ -778,6 +802,7 @@ function viewSettings() {
     S.account ? accountSettingsCard() : null,
     h('div', { class: 'settings-card' },
       h('h3', { text: `Voltage Player ${S.version || ''}`.trim() }),
+      updateRow(),
       h('p', { text: 'Free software under the GNU GPL v3. Listening rooms come next.' })),
   ];
 }
@@ -1316,6 +1341,11 @@ function wire() {
     .finally(() => { if (['home', 'settings'].includes(S.view.name)) render(); });
   loadHome();
   invoke('app_version').then((v) => { S.version = v; }).catch(() => {});
+  // Look for a newer release once, a few seconds after start.
+  setTimeout(() => invoke('update_check').then((u) => {
+    S.update = u;
+    if (u) { toast(`Voltage ${u.version} is out. Update it in Settings.`); if (S.view.name === 'settings') render(); }
+  }).catch(() => {}), 4000);
   accountStart();
 
   // The local library is optional; scan the saved folder, or the Music folder if it exists.

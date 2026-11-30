@@ -142,6 +142,8 @@ Nothing here we need to say`;
     yt_status: () => null,
     yt_prefetch: () => null,
     app_version: () => 'preview',
+    update_check: async () => null,
+    update_install: async () => {},
     account_server: () => [acct.server, !!acct.me],
     account_set_server: ({ url }) => { acct.server = url.trim() || null; },
     account_me: async () => { await wait(150); return acct.me; },
