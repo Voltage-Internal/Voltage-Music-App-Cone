@@ -151,3 +151,25 @@ input[type="text"], input[type="search"] { background: var(--surface-2); border-
   background: radial-gradient(closest-side, rgba(255, 212, 0, 0.07), transparent);
 }
 .ambient { overflow: hidden; }
+
+/* ---------- Finish ---------- */
+:root {
+  --line: #1d1e21;
+  --hl: #ffe98a; /* a pale brand yellow for highlighted words; full yellow stays on buttons */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+.hero-title .hl, .section-title .hl { color: var(--hl); }
+.ambient { border-color: var(--line); }
+#view.view-enter { animation-duration: 0.2s; }
+/* Floating layers are frosted, so the page shows through without competing. */
+.menu, .queue-panel, .modal, .toast {
+  background: rgba(32, 33, 31, 0.78);
+  backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.modal { border-radius: 16px; }
+.menu, .queue-panel { border-radius: 14px; }
+.toast { border-radius: 10px; }
+.tracks.cols .track, .track { border-radius: 10px; }
+.btn, .chip { transition: background 0.15s var(--ease), filter 0.15s var(--ease); }
+.queue-panel { top: calc(var(--gap) + var(--titlebar)); }
