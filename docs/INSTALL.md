@@ -4,11 +4,11 @@ Download the file for your computer from the latest release on GitHub, under **A
 
 | Your computer | File | Ends in |
 |---|---|---|
-| Windows | `Voltage Player_<version>_x64-setup.exe` | `.exe` |
-| macOS, Apple silicon (M1 and later) | `Voltage Player_<version>_aarch64.dmg` | `.dmg` |
-| macOS, Intel | `Voltage Player_<version>_x64.dmg` | `.dmg` |
-| Linux, any distribution | `Voltage Player_<version>_amd64.AppImage` | `.AppImage` |
-| Linux, Debian or Ubuntu | `Voltage Player_<version>_amd64.deb` | `.deb` |
+| Windows | `Voltage.Player_<version>_x64-setup.exe` | `.exe` |
+| macOS, Apple silicon (M1 and later) | `Voltage.Player_<version>_aarch64.dmg` | `.dmg` |
+| macOS, Intel | `Voltage.Player_<version>_x64.dmg` | `.dmg` |
+| Linux, any distribution | `Voltage.Player_<version>_amd64.AppImage` | `.AppImage` |
+| Linux, Debian or Ubuntu | `Voltage.Player_<version>_amd64.deb` | `.deb` |
 
 Not sure which Mac you have? Open the Apple menu → **About This Mac**. "Chip: Apple M…" means
 Apple silicon; "Processor: Intel" means Intel.
@@ -45,14 +45,14 @@ macOS 11 Big Sur or later is needed.
 **AppImage**, for any distribution:
 
 ```
-chmod +x "Voltage Player_"*.AppImage
-./"Voltage Player_"*.AppImage
+chmod +x "Voltage.Player_"*.AppImage
+./"Voltage.Player_"*.AppImage
 ```
 
 **Debian, Ubuntu and derivatives:**
 
 ```
-sudo apt install ./"Voltage Player_"*_amd64.deb
+sudo apt install ./"Voltage.Player_"*_amd64.deb
 ```
 
 Then start Voltage Player from your applications menu.
