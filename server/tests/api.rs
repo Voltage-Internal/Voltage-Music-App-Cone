@@ -224,6 +224,8 @@ async fn every_route_is_rate_limited_and_hardened() {
     assert_eq!(r.headers()["x-content-type-options"], "nosniff");
     assert_eq!(r.headers()["x-frame-options"], "DENY");
     assert_eq!(r.headers()["cache-control"], "no-store");
+    assert_eq!(r.headers()["content-security-policy"], "default-src 'none'; frame-ancestors 'none'");
+    assert!(r.headers().contains_key("permissions-policy"));
     let mut limited = false;
     for _ in 0..260 {
         if s.http.get(s.url("/health")).send().await.unwrap().status() == StatusCode::TOO_MANY_REQUESTS {

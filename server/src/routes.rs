@@ -62,6 +62,10 @@ async fn guard(
     h.insert(header::X_FRAME_OPTIONS, header::HeaderValue::from_static("DENY"));
     h.insert(header::REFERRER_POLICY, header::HeaderValue::from_static("no-referrer"));
     h.insert(header::STRICT_TRANSPORT_SECURITY, header::HeaderValue::from_static("max-age=31536000"));
+    // The API serves data and images, never pages: nothing may run, embed or frame it.
+    h.insert(header::CONTENT_SECURITY_POLICY, header::HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"));
+    h.insert(header::HeaderName::from_static("permissions-policy"), header::HeaderValue::from_static("camera=(), microphone=(), geolocation=(), interest-cohort=()"));
+    h.insert(header::HeaderName::from_static("cross-origin-resource-policy"), header::HeaderValue::from_static("same-origin"));
     if !is_image {
         h.insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
     }

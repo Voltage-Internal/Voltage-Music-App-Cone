@@ -33,6 +33,9 @@ CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=4 CARGO_BUIL
 install -m 755 target/release/voltage-server /usr/local/bin/voltage-server
 rm -rf target
 systemctl restart voltage
+# Hide Caddy's Server header (regenerates the Caddyfile on every Caddy start).
+sed -i 's/\\tencode gzip\\n\\treverse_proxy/\\tencode gzip\\n\\theader -Server\\n\\treverse_proxy/' /usr/local/bin/voltage-caddyfile
+systemctl restart caddy
 sleep 2
 curl -sf http://127.0.0.1:8787/api/health && echo " VOLTAGE UPDATED"
 TAIL
