@@ -28,5 +28,5 @@ sha2 = "0.10"
 base64 = "0.22"
 
 [dev-dependencies]
-reqwest = { version = "0.12", default-features = false, features = ["json", "default-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "default-tls"] }
 tempfile = "3"
