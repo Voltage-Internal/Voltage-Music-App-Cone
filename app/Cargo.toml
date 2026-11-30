@@ -19,7 +19,7 @@ rodio = { version = "0.20", default-features = false }
 symphonia = { version = "0.5", features = ["all"] }
 
 # Local library: tag reading and directory walking.
-lofty = "0.22"
+lofty = "0.25"
 walkdir = "2"
 dirs = "6"
 
