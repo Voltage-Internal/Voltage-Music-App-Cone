@@ -57,6 +57,7 @@
   yt.tracks.push(mvid);
   const strip = ({ _tracks, _i, ...rest }) => rest;
 
+  // Made-up lines: the preview needs lyrics to render, and real ones aren't ours to ship.
   const lrcText = `Streetlights hum a quiet tune
 Paper cups and borrowed rooms
 We kept the radio on all night
