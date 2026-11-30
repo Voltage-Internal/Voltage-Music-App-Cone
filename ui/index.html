@@ -19,19 +19,20 @@
     </div>
   </header>
 
-  <nav class="sidebar" aria-label="Main">
-    <div class="brand" data-tauri-drag-region><img src="logo.png" alt="" data-tauri-drag-region><span data-tauri-drag-region>Voltage</span></div>
-    <div class="side-nav">
-      <button class="rail-btn" data-view="home"><span>Home</span></button>
-      <button class="rail-btn" data-view="search"><span>Search</span></button>
-      <button class="rail-btn" data-view="library"><span>Library</span></button>
-      <button class="rail-btn" data-view="friends"><span>Friends</span><span class="rail-dot" id="rail-friends-dot" hidden></span></button>
+  <nav class="rail" aria-label="Main">
+    <img class="rail-logo" src="logo.png" alt="Voltage" data-tauri-drag-region>
+    <div class="rail-nav">
+      <button class="rail-btn" data-view="home" title="Home" aria-label="Home"></button>
+      <button class="rail-btn" data-view="search" title="Search" aria-label="Search"></button>
+      <button class="rail-btn" data-view="library" title="Library" aria-label="Library"></button>
+      <button class="rail-btn" data-view="friends" title="Friends" aria-label="Friends"><span class="rail-dot" id="rail-friends-dot" hidden></span></button>
     </div>
-    <div class="side-head"><span>Playlists</span><button class="side-add" id="side-import" title="Import a playlist" aria-label="Import a playlist"></button></div>
-    <div class="side-playlists" id="side-playlists"></div>
-    <div class="side-bottom">
+    <div class="rail-sep"></div>
+    <div class="rail-playlists" id="side-playlists"></div>
+    <button class="rail-add" id="side-import" title="Import a playlist" aria-label="Import a playlist"></button>
+    <div class="rail-bottom">
+      <button class="rail-btn" data-view="settings" title="Settings" aria-label="Settings"></button>
       <button class="rail-btn rail-account" id="rail-account" title="Sign in" aria-label="Sign in"></button>
-      <button class="rail-btn" data-view="settings"><span>Settings</span></button>
     </div>
   </nav>
 
@@ -63,9 +64,10 @@
         <button class="icon-btn" id="bar-next" aria-label="Next"></button>
       </div>
       <div class="player-progress-row">
+        <span class="player-time" id="bar-pos">0:00</span>
         <div class="player-progress"><div class="player-progress-fill" id="bar-fill"></div>
           <input type="range" id="bar-seek" min="0" max="1000" value="0" aria-label="Seek"></div>
-        <span class="player-time" id="bar-time">0:00 / 0:00</span>
+        <span class="player-time end" id="bar-time">0:00</span>
       </div>
     </div>
 
