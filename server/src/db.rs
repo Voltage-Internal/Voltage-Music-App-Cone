@@ -51,6 +51,18 @@ pub fn now() -> i64 {
         .unwrap_or(0)
 }
 
+/// Changes for databases created by older versions. Accounts made before emails were required
+/// keep a NULL email and go on signing in as before.
+fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+    let has_email: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'email'")?
+        .exists([])?;
+    if !has_email {
+        conn.execute_batch("ALTER TABLE users ADD COLUMN email TEXT")?;
+    }
+    conn.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email) WHERE email IS NOT NULL")
+}
+
 #[derive(Clone)]
 pub struct Db(Arc<Mutex<Connection>>);
 
@@ -59,6 +71,7 @@ impl Db {
         let conn = Connection::open(path)?;
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")?;
         conn.execute_batch(SCHEMA)?;
+        migrate(&conn)?;
         Ok(Self(Arc::new(Mutex::new(conn))))
     }
 
@@ -109,14 +122,18 @@ fn row_to_user(r: &rusqlite::Row<'_>) -> rusqlite::Result<UserRow> {
     })
 }
 
-pub fn insert_user(c: &Connection, username: &str, hash: &str, display_name: &str) -> Result<i64, ApiErr> {
+pub fn insert_user(c: &Connection, username: &str, email: &str, hash: &str, display_name: &str) -> Result<i64, ApiErr> {
     match c.execute(
-        "INSERT INTO users (username, password_hash, display_name, created_at) VALUES (?1, ?2, ?3, ?4)",
-        params![username, hash, display_name, now()],
+        "INSERT INTO users (username, email, password_hash, display_name, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![username, email, hash, display_name, now()],
     ) {
         Ok(_) => Ok(c.last_insert_rowid()),
-        Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => {
-            Err(ApiErr::conflict("That username is taken."))
+        Err(rusqlite::Error::SqliteFailure(e, msg)) if e.code == rusqlite::ErrorCode::ConstraintViolation => {
+            Err(ApiErr::conflict(if msg.as_deref().is_some_and(|m| m.contains("email")) {
+                "That email already has an account."
+            } else {
+                "That username is taken."
+            }))
         }
         Err(e) => Err(e.into()),
     }
@@ -312,4 +329,33 @@ pub fn profile(c: &Connection, u: &UserRow, viewer: Option<i64>) -> Result<Profi
         now_playing,
         relation,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_databases_gain_an_email_column_and_keep_their_accounts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.db");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
+                 display_name TEXT NOT NULL, bio TEXT NOT NULL DEFAULT '', accent TEXT NOT NULL DEFAULT '#ffd400',
+                 avatar TEXT, banner TEXT, now_playing TEXT, now_playing_at INTEGER, created_at INTEGER NOT NULL);
+                 INSERT INTO users (username, password_hash, display_name, created_at) VALUES ('old', 'h', 'Old', 1);",
+            )
+            .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        let c = db.0.lock().unwrap();
+        let email: Option<String> = c.query_row("SELECT email FROM users WHERE username = 'old'", [], |r| r.get(0)).unwrap();
+        assert_eq!(email, None);
+        insert_user(&c, "new1", "a@b.co", "h", "New").unwrap();
+        assert!(insert_user(&c, "new2", "a@b.co", "h", "New").is_err());
+        drop(c);
+        Db::open(&path).unwrap(); // a second open must not fail on the existing column
+    }
 }

@@ -129,6 +129,11 @@ type Acct<'a> = State<'a, Arc<Account>>;
 
 /// The configured server address (or the one baked into this build) and whether a session is stored.
 #[tauri::command]
+fn app_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+#[tauri::command]
 fn account_server(acct: Acct<'_>) -> (Option<String>, bool) {
     (acct.server(), acct.signed_in())
 }
@@ -144,8 +149,8 @@ async fn account_me(acct: Acct<'_>) -> Result<Option<Profile>, String> {
 }
 
 #[tauri::command]
-async fn account_register(acct: Acct<'_>, username: String, password: String, display_name: Option<String>) -> Result<Profile, String> {
-    acct.register(RegisterRequest { username, password, display_name }).await
+async fn account_register(acct: Acct<'_>, username: String, password: String, display_name: Option<String>, email: String) -> Result<Profile, String> {
+    acct.register(RegisterRequest { username, password, display_name, email: Some(email) }).await
 }
 
 #[tauri::command]
@@ -332,6 +337,7 @@ fn main() {
             yt_lyrics,
             account_server,
             account_set_server,
+            app_version,
             account_me,
             account_register,
             account_login,

@@ -308,7 +308,7 @@ mod tests {
         assert_eq!(alice.server().unwrap(), format!("http://{addr}"), "trailing slash trimmed");
 
         let p = alice
-            .register(RegisterRequest { username: "alice".into(), password: "correct horse".into(), display_name: Some("Alice".into()) })
+            .register(RegisterRequest { username: "alice".into(), password: "correct horse".into(), display_name: Some("Alice".into()), email: Some("alice@example.com".into()) })
             .await
             .unwrap();
         assert_eq!(p.display_name, "Alice");
@@ -328,7 +328,7 @@ mod tests {
 
         let bob = Account::ephemeral();
         bob.set_server(&server).unwrap();
-        bob.register(RegisterRequest { username: "bob".into(), password: "correct horse".into(), display_name: None }).await.unwrap();
+        bob.register(RegisterRequest { username: "bob".into(), password: "correct horse".into(), display_name: None, email: Some("bob@example.com".into()) }).await.unwrap();
         assert_eq!(alice.friend("@Bob", true).await.unwrap().relation, voltage_shared::Relation::Outgoing);
         assert_eq!(bob.friends().await.unwrap().incoming.len(), 1);
         assert_eq!(bob.friend("alice", true).await.unwrap().relation, voltage_shared::Relation::Friend);

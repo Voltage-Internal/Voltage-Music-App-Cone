@@ -141,6 +141,7 @@ Hold the pieces of my heart`;
     lyrics: () => null,
     yt_status: () => null,
     yt_prefetch: () => null,
+    app_version: () => 'preview',
     account_server: () => [acct.server, !!acct.me],
     account_set_server: ({ url }) => { acct.server = url.trim() || null; },
     account_me: async () => { await wait(150); return acct.me; },

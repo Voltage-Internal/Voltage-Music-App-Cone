@@ -728,7 +728,7 @@ function viewLiked() {
     detailHead({ cover: likedCover(), kicker: 'Playlist', title: 'Liked Songs', pills: [{ text: plural(list.length, 'song') }] }),
     list.length ? playActions(list) : null,
     list.length ? trackList(list, { album: true })
-      : h('div', { class: 'empty' }, h('h2', { text: 'No liked songs yet' }), h('div', { text: 'Tap the heart on any song to save it here.' })),
+      : h('div', { class: 'empty' }, h('h2', { text: 'No liked songs yet' }), h('div', { text: 'Click the heart on any song to save it here.' })),
   ];
 }
 
@@ -756,7 +756,7 @@ function viewSettings() {
       h('p', { text: 'Online songs show lyrics from YouTube Music when it has them. For your own files, put an .lrc file with the same name next to the song for synced lyrics.' })),
     S.account ? accountSettingsCard() : null,
     h('div', { class: 'settings-card' },
-      h('h3', { text: 'Voltage Player 0.1.0' }),
+      h('h3', { text: `Voltage Player ${S.version || ''}`.trim() }),
       h('p', { text: 'Free software under the GNU GPL v3. Listening rooms come next.' })),
   ];
 }
@@ -1264,6 +1264,7 @@ function wire() {
     .catch((e) => { S.ytOk = false; S.ytMsg = String(e); })
     .finally(() => { if (['home', 'settings'].includes(S.view.name)) render(); });
   loadHome();
+  invoke('app_version').then((v) => { S.version = v; }).catch(() => {});
   accountStart();
 
   // The local library is optional; scan the saved folder, or the Music folder if it exists.
