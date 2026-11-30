@@ -1,6 +1,6 @@
 # Builds the installers for every platform when a version tag (v1.2.3) is pushed, and attaches
 # them to a GitHub release with that tag:
-#   Windows .exe, macOS .dmg (Apple silicon and Intel), Linux .AppImage and .deb.
+#   Windows .exe, one universal macOS .dmg (Apple silicon and Intel), Linux .AppImage and .deb.
 # Macs and Linux can only be built on those systems, which is why this runs on GitHub.
 #
 # Hardening: every action is pinned to a commit SHA (Dependabot proposes updates), the token
@@ -30,13 +30,16 @@ jobs:
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
+            rust: x86_64-pc-windows-msvc
+          # One app for both Mac chips. A separate Intel job sat waiting for a runner that
+          # never came (v0.2.2), and a universal build needs only the one Apple silicon runner.
           - os: macos-latest
-            target: aarch64-apple-darwin
-          - os: macos-latest
-            target: x86_64-apple-darwin
+            target: universal-apple-darwin
+            rust: aarch64-apple-darwin,x86_64-apple-darwin
           # The oldest supported Ubuntu, so the AppImage runs on older distros too.
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            rust: x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -54,7 +57,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.rust }}
 
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
