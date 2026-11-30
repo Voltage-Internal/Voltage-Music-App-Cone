@@ -66,6 +66,18 @@ pub struct NowPlaying {
     pub cover: Option<String>,
     /// Unix seconds when it started.
     pub since: i64,
+    /// Where in the song they were when this was sent, in milliseconds.
+    #[serde(default)]
+    pub position_ms: u64,
+    #[serde(default)]
+    pub paused: bool,
+    /// Server time of the update, Unix milliseconds. Stored; not needed by readers.
+    #[serde(default)]
+    pub updated_ms: i64,
+    /// How long ago the update arrived, filled in by the server on each read, so a friend can
+    /// join at the right second without trusting their own clock.
+    #[serde(default)]
+    pub age_ms: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -130,6 +142,10 @@ pub struct NowPlayingTrack {
     pub title: String,
     pub artist: String,
     pub cover: Option<String>,
+    #[serde(default)]
+    pub position_ms: u64,
+    #[serde(default)]
+    pub paused: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
