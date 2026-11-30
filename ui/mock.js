@@ -187,6 +187,10 @@ Hold the pieces of my heart`;
         artists: [...yt.artists.values()].filter((a) => hit(a.name)).map(strip),
       };
     },
+    yt_playlist: async ({ id }) => {
+      await wait(500);
+      return { id, name: 'Preview mix', cover: null, tracks: yt.tracks.filter((t) => !t.video).slice(0, 12) };
+    },
     yt_album: async ({ id }) => {
       await wait(400);
       const a = yt.albums.find((x) => x.id === id);

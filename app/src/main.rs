@@ -107,6 +107,11 @@ async fn yt_search(cat: State<'_, Arc<Catalogue>>, query: String) -> Result<Sear
 }
 
 #[tauri::command]
+async fn yt_playlist(cat: State<'_, Arc<Catalogue>>, id: String) -> Result<yt::PlaylistDetail, String> {
+    cat.playlist(&id).await
+}
+
+#[tauri::command]
 async fn yt_album(cat: State<'_, Arc<Catalogue>>, id: String) -> Result<AlbumDetail, String> {
     cat.album(&id).await
 }
@@ -338,6 +343,7 @@ fn main() {
             yt_lyrics,
             account_server,
             account_set_server,
+            yt_playlist,
             app_version,
             account_me,
             account_register,
