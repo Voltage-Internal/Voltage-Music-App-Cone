@@ -570,6 +570,8 @@ impl Resolver {
             inflight_done: Condvar::new(),
             http: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(10))
+                // A stalled response is abandoned and resumed from where it stopped.
+                .read_timeout(Duration::from_secs(8))
                 .build()
                 .unwrap_or_default(),
         }
@@ -874,6 +876,7 @@ const CHUNK: u64 = 2 * 1024 * 1024;
 async fn download_ranged(http: &reqwest::Client, url: &str, out: &StreamBuffer) -> Result<(), String> {
     let mut pos: u64 = 0;
     let mut total: Option<u64> = None;
+    let mut resumes = 0;
     loop {
         let end = match total {
             Some(t) if pos >= t => return Ok(()),
@@ -919,13 +922,32 @@ async fn download_ranged(http: &reqwest::Client, url: &str, out: &StreamBuffer) 
         }
 
         let mut got: u64 = 0;
-        while let Some(bytes) = resp.chunk().await.map_err(|e| format!("Connection dropped: {e}"))? {
-            if !out.push(&bytes) {
-                return Ok(()); // skipped: stop downloading
+        let mut dropped = None;
+        loop {
+            match resp.chunk().await {
+                Ok(Some(bytes)) => {
+                    if !out.push(&bytes) {
+                        return Ok(()); // skipped: stop downloading
+                    }
+                    got += bytes.len() as u64;
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    dropped = Some(e);
+                    break;
+                }
             }
-            got += bytes.len() as u64;
         }
         pos += got;
+        // A stalled or dropped response picks up again from the next byte, so playback only
+        // pauses for the few seconds it takes to notice.
+        if let Some(e) = dropped {
+            resumes += 1;
+            if !ranged || resumes > 8 {
+                return Err(format!("Connection dropped: {e}"));
+            }
+            continue;
+        }
 
         if !ranged {
             return Ok(()); // the server ignored the range and sent the whole file

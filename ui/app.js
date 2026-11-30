@@ -657,7 +657,8 @@ function viewLibrary() {
   const toolbar = h('div', { class: 'toolbar' },
     chip('all', 'All'), chip('playlists', 'Playlists'), chip('albums', 'Albums'), chip('artists', 'Artists'), chip('songs', 'Songs'),
     h('div', { class: 'spacer' }),
-    h('button', { class: 'btn', onclick: openImport }, h('span', { html: I.plus }), 'Import playlist'),
+    h('button', { class: 'btn', onclick: openNewPlaylist }, h('span', { html: I.plus }), 'New playlist'),
+    h('button', { class: 'btn', onclick: openImport }, 'Import playlist'),
     searchBox('Search your library', S.libQuery, (e) => { S.libQuery = e.target.value; fill(); }));
 
   fill();
@@ -1258,6 +1259,9 @@ function trackMenu(t, x, y) {
     { label: liked ? 'Remove from Liked Songs' : 'Add to Liked Songs', icon: liked ? I.heartFill : I.heart, run: () => toggleLike(t) },
     t.albumRef ? { label: 'Go to album', icon: I.album, run: () => go('album', t.albumRef) } : null,
     { label: 'Go to artist', icon: I.user, run: () => goArtistOf(t) },
+    ...playlists().map((p) => ({ label: `Add to ${p.name}`, icon: I.plus, run: () => addToPlaylist(p, t) })),
+    S.view.name === 'playlist' && playlists().some((p) => p.id === S.view.arg)
+      ? { label: 'Remove from this playlist', icon: I.close, run: () => removeFromPlaylist(playlists().find((p) => p.id === S.view.arg), t) } : null,
   ].filter(Boolean));
 }
 
@@ -1273,7 +1277,7 @@ function wire() {
   }
   wireAccount();
   $('side-import').innerHTML = I.plus;
-  $('side-import').addEventListener('click', openImport);
+  $('side-import').addEventListener('click', openNewPlaylist);
   icon('wc-min', I.wcMin); icon('wc-max', I.wcMax); icon('wc-close', I.wcClose);
   icon('bar-prev', I.prev); icon('bar-next', I.next); icon('bar-play', I.play);
   icon('bar-shuffle', I.shuffle); icon('bar-repeat', I.repeat); icon('bar-queue', I.queue); icon('bar-np', I.expand);

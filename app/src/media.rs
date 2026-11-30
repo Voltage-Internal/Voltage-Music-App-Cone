@@ -270,7 +270,9 @@ impl Read for StreamReader {
             }
             if st.done {
                 return match &st.error {
-                    Some(e) if st.total.is_some_and(|t| self.pos < t) => Err(io::Error::other(e.clone())),
+                    // A download that failed before its first byte has no total yet: report it,
+                    // or the decoder sees an empty file and calls the song unsupported.
+                    Some(e) if st.total.is_none_or(|t| self.pos < t) => Err(io::Error::other(e.clone())),
                     _ => Ok(0),
                 };
             }

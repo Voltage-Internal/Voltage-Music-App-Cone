@@ -22,8 +22,8 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 echo "Downloading $asset ($version)..."
-curl -fsSL "$base/$asset" -o "$tmp/$asset"
-curl -fsSL "$base/SHA2-256SUMS" -o "$tmp/SHA2-256SUMS"
+curl -fsSL --retry 5 --retry-all-errors "$base/$asset" -o "$tmp/$asset"
+curl -fsSL --retry 5 --retry-all-errors "$base/SHA2-256SUMS" -o "$tmp/SHA2-256SUMS"
 
 expected=$(awk -v f="$asset" '$2 == f { print $1 }' "$tmp/SHA2-256SUMS")
 if command -v sha256sum >/dev/null; then actual=$(sha256sum "$tmp/$asset" | cut -d' ' -f1)

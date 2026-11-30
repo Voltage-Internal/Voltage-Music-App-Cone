@@ -93,6 +93,41 @@ function addPlaylist(p) {
   go('playlist', p.id);
 }
 
+/** A new, empty playlist: songs go in from the song menu ("Add to …"). */
+function openNewPlaylist() {
+  const name = h('input', { type: 'text', maxlength: '60', placeholder: 'My playlist', required: '' });
+  const form = h('form', {
+    class: 'form',
+    onsubmit: (e) => {
+      e.preventDefault();
+      const n = name.value.trim();
+      if (!n) return;
+      closeModal();
+      addPlaylist({ id: newPlaylistId(), name: n, source: 'manual', tracks: [] });
+    },
+  },
+    field('Name', name, "Add songs from any song's menu (right-click it)."),
+    h('button', { class: 'btn accent block', type: 'submit', text: 'Create playlist' }),
+    h('button', { class: 'btn block', type: 'button', text: 'Import from a link or a list instead', onclick: () => { closeModal(); openImport(); } }));
+  openModal('New playlist', form);
+  name.focus();
+}
+
+/** Adds a song to a playlist, once. */
+function addToPlaylist(p, t) {
+  if (p.tracks.some((x) => x.key === t.key)) { toast(`Already in ${p.name}`); return; }
+  p.tracks.push(snapshotTrack(t));
+  savePlaylists();
+  if (S.view.name === 'playlist' && S.view.arg === p.id) render();
+  toast(`Added to ${p.name}`);
+}
+
+function removeFromPlaylist(p, t) {
+  p.tracks = p.tracks.filter((x) => x.key !== t.key);
+  savePlaylists();
+  render();
+}
+
 function openImport() {
   const source = h('textarea', { rows: '7', spellcheck: 'false', placeholder: 'https://music.youtube.com/playlist?list=…\n\nor one song per line:\nSkye Newman - Family Matters\nJorja Smith - Blue Lights' });
   const name = h('input', { type: 'text', maxlength: '60', placeholder: 'Imported playlist' });
