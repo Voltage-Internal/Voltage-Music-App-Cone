@@ -116,11 +116,74 @@ function sendPresence(force = false) {
     if (!force && key === lastPresenceKey) return;
     lastPresenceKey = key;
     const track = t
-      ? { kind: t.kind, id: t.kind === 'yt' ? t.id : '', title: t.title, artist: t.artist || '', cover: t.kind === 'yt' ? t.cover : null }
+      ? {
+          kind: t.kind, id: t.kind === 'yt' ? t.id : '', title: t.title, artist: t.artist || '', cover: t.kind === 'yt' ? t.cover : null,
+          position_ms: Math.max(0, Math.round(currentPositionMs())), paused: !S.pb.playing && !S.pb.loading,
+        }
       : null;
     invoke('account_now_playing', { track }).catch(() => {});
   }, force ? 0 : 2500);
 }
+
+// ---------------------------------------------------------------------------
+// Listen along: join a friend's song at their second, and follow them when it changes
+// ---------------------------------------------------------------------------
+
+/** Where the friend is now: their position when they sent it, plus how long ago that was. */
+const friendPositionMs = (np) => np.position_ms + (np.paused ? 0 : np.age_ms || 0);
+
+function listenAlong(username, np) {
+  const t = trackFromPresence(np);
+  if (!t) return;
+  S.along = { username, key: t.key };
+  playTracks([t], 0, { along: true });
+  S.pendingSeek = { key: t.key, ms: friendPositionMs(np), at: performance.now(), paused: np.paused };
+  updateAlongChip();
+  toast(`Listening along with @${username}`);
+}
+
+function stopListeningAlong(quiet = false) {
+  if (!S.along) return;
+  const who = S.along.username;
+  S.along = null;
+  S.pendingSeek = null;
+  updateAlongChip();
+  if (!quiet) toast(`Stopped listening along with @${who}`);
+}
+
+function updateAlongChip() {
+  const chip = $('along-chip');
+  if (!chip) return;
+  chip.hidden = !S.along;
+  if (S.along) chip.textContent = `With @${S.along.username}`;
+}
+
+/** Called from the playback poll: seeks once a friend's song has loaded. */
+function applyPendingSeek(pb) {
+  const p = S.pendingSeek;
+  if (!p || pb.current_key !== p.key || pb.loading || !pb.duration_ms) return;
+  S.pendingSeek = null;
+  // Loading took time; they kept playing meanwhile.
+  const ms = Math.round(p.ms + (p.paused ? 0 : performance.now() - p.at));
+  if (ms > 1500 && ms < pb.duration_ms - 2000) invoke('seek', { ms });
+  if (p.paused && pb.playing) invoke('toggle');
+}
+
+// Check the friend every 10 seconds: a new song, a pause, or drift of more than 3 seconds.
+setInterval(async () => {
+  const a = S.along;
+  if (!a || !S.account?.me) return;
+  let p;
+  try { p = await invoke('account_profile', { username: a.username }); } catch { return; }
+  if (S.along !== a) return;
+  const np = p.now_playing;
+  const t = trackFromPresence(np);
+  if (!t) { stopListeningAlong(true); toast(`@${a.username} stopped playing`); return; }
+  if (t.key !== S.current?.key) { listenAlong(a.username, np); return; }
+  if (np.paused !== !S.pb.playing && !S.pb.loading) invoke('toggle');
+  const drift = Math.abs(friendPositionMs(np) - currentPositionMs());
+  if (!np.paused && drift > 3000) invoke('seek', { ms: Math.round(friendPositionMs(np)) });
+}, 10_000);
 
 function trackFromPresence(np) {
   if (np?.kind !== 'yt' || !np.id) return null;
@@ -313,7 +376,7 @@ function profilePage(p) {
           h('div', { class: 'listening-label' }, h('span', { class: 'live-dot' }), rel === 'me' ? 'You\'re listening to' : 'Listening now'),
           h('div', { class: 'track-title', text: np.title }),
           h('div', { class: 'track-artist', text: np.artist })),
-        npTrack && rel !== 'me' ? h('button', { class: 'play-btn', html: I.play, 'aria-label': `Play ${np.title}`, onclick: () => playTracks([npTrack], 0) }) : null) : null),
+        npTrack && rel !== 'me' ? h('button', { class: 'play-btn', html: I.play, 'aria-label': `Listen along with ${p.display_name}`, onclick: () => listenAlong(p.username, np) }) : null) : null),
     rel === 'me' && S.friends?.friends?.length
       ? section('Friends', h('div', { class: 'row-scroll' }, S.friends.friends.map(friendCard)))
       : null,
@@ -489,7 +552,7 @@ function fillFriends() {
   if (listening.length) {
     out.push(...section('Listening now', h('div', { class: 'friend-list' }, listening.map((p) => {
       const t = trackFromPresence(p.now_playing);
-      return row(p, t ? h('button', { class: 'icon-btn', html: I.play, 'aria-label': `Play ${t.title}`, onclick: (e) => { e.stopPropagation(); playTracks([t], 0); } }) : null);
+      return row(p, t ? h('button', { class: 'icon-btn', html: I.play, 'aria-label': `Listen along with ${p.display_name}`, onclick: (e) => { e.stopPropagation(); listenAlong(p.username, p.now_playing); } }) : null);
     }))));
   }
   out.push(...section(`All friends · ${friends.length}`, friends.length
@@ -541,6 +604,7 @@ function accountSettingsCard() {
 }
 
 function wireAccount() {
+  $('along-chip').addEventListener('click', () => stopListeningAlong());
   $('rail-account').addEventListener('click', () => {
     if (!S.account?.ready) return;
     if (S.account.me) openProfile();

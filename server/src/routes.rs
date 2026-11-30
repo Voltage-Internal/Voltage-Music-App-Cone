@@ -270,13 +270,19 @@ async fn now_playing(State(st): State<AppState>, a: Authed, Json(up): Json<NowPl
                 String::new()
             };
             let cover = t.cover.filter(|u| u.starts_with("https://") && u.len() <= 500);
+            // No song runs a day; anything longer is a bad value.
+            let position_ms = t.position_ms.min(24 * 3600 * 1000);
             let np = NowPlaying {
                 kind,
                 id,
                 title: clean_text(&t.title, 200, false, "Title")?,
                 artist: clean_text(&t.artist, 200, false, "Artist")?,
                 cover,
-                since: db::now(),
+                since: db::now() - (position_ms / 1000) as i64,
+                position_ms,
+                paused: t.paused,
+                updated_ms: db::now_ms(),
+                age_ms: 0,
             };
             Some(serde_json::to_string(&np).map_err(|_| ApiErr::internal())?)
         }

@@ -44,6 +44,13 @@ const SESSION_IDLE_SECS: i64 = 90 * 24 * 3600;
 /// Now playing older than this counts as stale: the app stopped without saying so.
 const NOW_PLAYING_STALE_SECS: i64 = 15 * 60;
 
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 pub fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -313,7 +320,12 @@ pub fn profile(c: &Connection, u: &UserRow, viewer: Option<i64>) -> Result<Profi
     };
     let fresh = u.now_playing_at.is_some_and(|t| now() - t < NOW_PLAYING_STALE_SECS);
     let now_playing = if matches!(relation, Relation::Me | Relation::Friend) && fresh {
-        u.now_playing.as_deref().and_then(|j| serde_json::from_str::<NowPlaying>(j).ok())
+        u.now_playing.as_deref().and_then(|j| serde_json::from_str::<NowPlaying>(j).ok()).map(|mut np| {
+            if np.updated_ms > 0 {
+                np.age_ms = (now_ms() - np.updated_ms).max(0);
+            }
+            np
+        })
     } else {
         None
     };

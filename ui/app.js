@@ -797,9 +797,11 @@ async function scan(folder) {
 // ---------------------------------------------------------------------------
 // Playback
 // ---------------------------------------------------------------------------
-function playTracks(list, start = 0, { shuffle = S.shuffle, fromAlbum = false } = {}) {
+function playTracks(list, start = 0, { shuffle = S.shuffle, fromAlbum = false, along = false } = {}) {
   list = list.filter(Boolean);
   if (!list.length) return;
+  // Picking something yourself ends listening along.
+  if (!along) stopListeningAlong(true);
   let order = list.slice();
   let i = Math.max(0, Math.min(start, order.length - 1));
   if (shuffle) {
@@ -936,11 +938,24 @@ function toggleMute() {
 }
 
 // --- Polling the engine + smooth progress ---------------------------------
+/** The playing position now, between polls. */
+function currentPositionMs() {
+  const pb = S.pb || {};
+  return (pb.position_ms || 0) + (pb.playing ? performance.now() - (S.pbAt || performance.now()) : 0);
+}
+
 async function poll() {
   let pb;
   try { pb = await invoke('playback_state'); } catch { return; }
+  const was = S.pb;
   S.pb = pb;
   S.pbAt = performance.now();
+  applyPendingSeek(pb);
+  // Friends listening along follow pauses, resumes and seeks.
+  if (was && pb.current_key === was.current_key && !pb.loading) {
+    const jumped = Math.abs(pb.position_ms - was.position_ms) > 4000;
+    if (pb.playing !== was.playing || jumped) sendPresence(true);
+  }
 
   const cur = pb.current_key ? S.tracks.get(pb.current_key) || pseudoTrack(pb.current_key) : null;
   if ((cur?.key ?? null) !== (S.current?.key ?? null)) {

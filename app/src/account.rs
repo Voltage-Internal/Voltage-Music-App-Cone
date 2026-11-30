@@ -334,11 +334,15 @@ mod tests {
         assert_eq!(bob.friend("alice", true).await.unwrap().relation, voltage_shared::Relation::Friend);
 
         alice
-            .now_playing(Some(NowPlayingTrack { kind: "yt".into(), id: "kPa7bsKwL-c".into(), title: "Family Matters".into(), artist: "Skye Newman".into(), cover: None }))
+            .now_playing(Some(NowPlayingTrack { kind: "yt".into(), id: "kPa7bsKwL-c".into(), title: "Family Matters".into(), artist: "Skye Newman".into(), cover: None, position_ms: 61_000, paused: false }))
             .await
             .unwrap();
-        let seen = bob.profile("alice").await.unwrap();
-        assert_eq!(seen.now_playing.unwrap().title, "Family Matters");
+        // Bob can join at Alice's second: her position plus how long ago she sent it.
+        let np = bob.profile("alice").await.unwrap().now_playing.unwrap();
+        assert_eq!(np.title, "Family Matters");
+        assert_eq!(np.position_ms, 61_000);
+        assert!(!np.paused);
+        assert!((0..5_000).contains(&np.age_ms), "age {}", np.age_ms);
 
         let err = bob.login(LoginRequest { username: "alice".into(), password: "wrong password".into() }).await.unwrap_err();
         assert_eq!(err, "Wrong username or password.");
