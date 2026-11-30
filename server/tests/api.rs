@@ -216,3 +216,20 @@ async fn login_attempts_are_limited() {
     let r = s.http.post(s.url("/auth/login")).json(&json!({ "username": "target", "password": "correct horse" })).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
 }
+
+#[tokio::test]
+async fn every_route_is_rate_limited_and_hardened() {
+    let s = Server::start().await;
+    let r = s.http.get(s.url("/health")).send().await.unwrap();
+    assert_eq!(r.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(r.headers()["x-frame-options"], "DENY");
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let mut limited = false;
+    for _ in 0..260 {
+        if s.http.get(s.url("/health")).send().await.unwrap().status() == StatusCode::TOO_MANY_REQUESTS {
+            limited = true;
+            break;
+        }
+    }
+    assert!(limited, "one address should hit the per-minute limit");
+}

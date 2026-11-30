@@ -38,7 +38,34 @@ pub fn router(state: AppState) -> Router {
         .nest("/api", api)
         // JSON bodies are small; image routes raise this for themselves.
         .layer(DefaultBodyLimit::max(64 * 1024))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
+}
+
+/// Every request: a per-address budget, so one client can't flood the server, and headers
+/// that stop browsers sniffing types, framing responses or leaking referrers.
+async fn guard(
+    State(st): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let ip = client_ip(addr, req.headers());
+    // An open app polls about 10 times a minute; 240 leaves room for browsing and image loads.
+    if !st.limiter.allow(&format!("all:{ip}"), 240, Duration::from_secs(60)) {
+        return ApiErr::too_many().into_response();
+    }
+    let is_image = req.uri().path().starts_with("/api/images/");
+    let mut res = next.run(req).await;
+    let h = res.headers_mut();
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, header::HeaderValue::from_static("nosniff"));
+    h.insert(header::X_FRAME_OPTIONS, header::HeaderValue::from_static("DENY"));
+    h.insert(header::REFERRER_POLICY, header::HeaderValue::from_static("no-referrer"));
+    h.insert(header::STRICT_TRANSPORT_SECURITY, header::HeaderValue::from_static("max-age=31536000"));
+    if !is_image {
+        h.insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    }
+    res
 }
 
 /// Behind cloudflared or Caddy the connection comes from localhost, and the visitor's address is
