@@ -471,6 +471,33 @@ fn no_window(cmd: &mut Command) {
 #[cfg(not(windows))]
 fn no_window(_: &mut Command) {}
 
+/// Bundled files can lose their executable bit on macOS and Linux. Fixes it in place, or runs a
+/// copy from the app's data folder when the install folder is read-only (a .deb in /usr/lib).
+#[cfg(unix)]
+fn ensure_executable(path: PathBuf) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let is_exec = |p: &Path| std::fs::metadata(p).map(|m| m.permissions().mode() & 0o111 != 0).unwrap_or(false);
+    if is_exec(&path) {
+        return path;
+    }
+    if std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).is_ok() && is_exec(&path) {
+        return path;
+    }
+    let Some(dir) = dirs::data_local_dir().map(|d| d.join("VoltagePlayer").join("yt-dlp")) else { return path };
+    let copy = dir.join("yt-dlp");
+    if std::fs::create_dir_all(&dir).is_ok()
+        && std::fs::copy(&path, &copy).is_ok()
+        && std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o755)).is_ok()
+    {
+        return copy;
+    }
+    path
+}
+#[cfg(not(unix))]
+fn ensure_executable(path: PathBuf) -> PathBuf {
+    path
+}
+
 fn runs(program: &Path, args: &[&str]) -> bool {
     let mut c = Command::new(program);
     c.args(args);
@@ -494,7 +521,8 @@ impl Resolver {
     }
 
     /// Looks for yt-dlp in this order:
-    /// 1. bundled with the installed app (`yt-dlp\yt-dlp.exe` next to the app's exe),
+    /// 1. bundled with the installed app: next to the exe on Windows, in `Contents/Resources`
+    ///    on macOS, in `lib/Voltage Player` beside `bin` for Linux packages and AppImages,
     /// 2. on PATH, 3. as a Python module,
     /// 4. in dev builds only, the copy fetched into `app/bin` by `scripts/fetch-yt-dlp.ps1`.
     fn detect() -> Option<Runner> {
@@ -503,9 +531,16 @@ impl Resolver {
 
         let mut found: Option<(PathBuf, Vec<String>, bool)> = None;
         if let Some(dir) = &exe_dir {
-            for candidate in [dir.join("yt-dlp").join(exe), dir.join(exe)] {
+            let candidates = [
+                dir.join("yt-dlp").join(exe),
+                dir.join(exe),
+                dir.join("../Resources/yt-dlp").join(exe),
+                dir.join("../lib/Voltage Player/yt-dlp").join(exe),
+                dir.join("../lib/voltage-player/yt-dlp").join(exe),
+            ];
+            for candidate in candidates {
                 if candidate.is_file() {
-                    found = Some((candidate, vec![], true));
+                    found = Some((ensure_executable(candidate), vec![], true));
                     break;
                 }
             }

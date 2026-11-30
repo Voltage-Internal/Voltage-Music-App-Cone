@@ -1,0 +1,68 @@
+# Builds the installers for every platform when a version tag (v1.2.3) is pushed, and attaches
+# them to a GitHub release with that tag:
+#   Windows .exe, macOS .dmg (Apple silicon and Intel), Linux .AppImage and .deb.
+# Macs and Linux can only be built on those systems, which is why this runs on GitHub.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: macos-latest
+            target: x86_64-apple-darwin
+          # The oldest supported Ubuntu, so the AppImage runs on older distros too.
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+            libasound2-dev libdbus-1-dev libssl-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Bundle yt-dlp (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/fetch-yt-dlp.ps1
+
+      - name: Bundle yt-dlp (macOS, Linux)
+        if: runner.os != 'Windows'
+        run: bash scripts/fetch-yt-dlp.sh
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          args: --target ${{ matrix.target }}
+          tagName: ${{ github.ref_name }}
+          releaseName: Voltage Player ${{ github.ref_name }}
+          releaseBody: See docs/INSTALL.md for which file to download and how to install it.
+          releaseDraft: false
+          prerelease: false
