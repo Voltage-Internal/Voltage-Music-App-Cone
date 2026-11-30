@@ -2,6 +2,11 @@
 # them to a GitHub release with that tag:
 #   Windows .exe, macOS .dmg (Apple silicon and Intel), Linux .AppImage and .deb.
 # Macs and Linux can only be built on those systems, which is why this runs on GitHub.
+#
+# Hardening: every action is pinned to a commit SHA (Dependabot proposes updates), the token
+# gets no permissions by default and only `contents: write` where the release is published,
+# checkout doesn't keep the token on disk, and the Tauri CLI is a pinned cargo install instead
+# of whatever npm serves that day. No step interpolates user-controlled text into a shell.
 name: Release
 
 on:
@@ -9,11 +14,16 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
+    permissions:
+      contents: write # create the release and upload the installers
     strategy:
       fail-fast: false
       matrix:
@@ -28,8 +38,11 @@ jobs:
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Linux build libraries
         if: runner.os == 'Linux'
@@ -38,13 +51,17 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
             libasound2-dev libdbus-1-dev libssl-dev pkg-config
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
 
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.target }}
+
+      - name: Tauri CLI (pinned)
+        run: cargo install tauri-cli --version 2.13.0 --locked
 
       - name: Bundle yt-dlp (Windows)
         if: runner.os == 'Windows'
@@ -55,10 +72,11 @@ jobs:
         if: runner.os != 'Windows'
         run: bash scripts/fetch-yt-dlp.sh
 
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          tauriScript: cargo tauri
           projectPath: app
           args: --target ${{ matrix.target }}
           tagName: ${{ github.ref_name }}
