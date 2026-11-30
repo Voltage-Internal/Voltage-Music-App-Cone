@@ -92,7 +92,13 @@ in `/var/lib/voltage`, and puts Caddy in front with a free HTTPS certificate for
    build the installer with that address in `VOLTAGE_SERVER_URL`.
 
 The machine's system log (**Actions → Monitor and troubleshoot → Get system log**) shows the setup
-output. A t3.micro with its IP address costs about $13 a month once free credits run out, so set an
+output.
+
+To update the server later, give the machine an IAM role with `AmazonSSMManagedInstanceCore`
+(the console's "EC2 Role for AWS Systems Manager" use case) so Session Manager can open a
+terminal on it with no ports open. Then run `bash scripts/aws/make-update.sh` and paste
+`target/aws-update.sh` into that terminal. It rebuilds in about 10 minutes, swaps the binary and
+restarts the service; accounts and images in `/var/lib/voltage` stay. A t3.micro with its IP address costs about $13 a month once free credits run out, so set an
 AWS budget alert.
 
 Server settings come from environment variables: `VOLTAGE_BIND` (default `127.0.0.1:8787`) and
