@@ -15,7 +15,7 @@ tokio.workspace = true
 tauri = { version = "2", features = [] }
 
 # Audio output only; decoding is done by symphonia directly (see media.rs).
-rodio = { version = "0.20", default-features = false }
+rodio = { version = "0.23", default-features = false }
 symphonia = { version = "0.5", features = ["all"] }
 
 # Local library: tag reading and directory walking.
