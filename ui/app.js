@@ -298,6 +298,9 @@ function coverEl(url, seed, cls = '') {
   if (url) {
     const img = h('img', { src: url, alt: '', loading: 'lazy', draggable: 'false', referrerpolicy: 'no-referrer' });
     img.addEventListener('error', () => { img.remove(); placeholder(); });
+    // Fade in once decoded, instead of popping in line by line.
+    if (img.complete && img.naturalWidth) img.classList.add('loaded');
+    else img.addEventListener('load', () => img.classList.add('loaded'), { once: true });
     el.append(img);
   } else {
     placeholder();
@@ -342,6 +345,10 @@ function go(name, arg = null, { push = true } = {}) {
   closeMenu();
   render();
   $('view').scrollTop = 0;
+  const v = $('view');
+  v.classList.remove('view-enter');
+  void v.offsetWidth; // restart the animation
+  v.classList.add('view-enter');
 }
 
 function back() {
