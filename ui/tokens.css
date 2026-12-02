@@ -1,0 +1,97 @@
+/* Design tokens, in three layers: primitives (raw values), semantic (what a value is for),
+   component (one component's knobs). Components read only the semantic and component layers. */
+
+/* ---------- Primitive ---------- */
+:root {
+  --yellow-300: #ffe98a;
+  --yellow-400: #ffdd33;
+  --yellow-500: #ffd400;
+  --ink-950: #141400;
+
+  /* Indigo night: near-black with a blue cast. Against it the yellow looks warmer. */
+  --night-1000: #08081a;
+  --night-900: #12122b;
+  --night-850: #1d1d38;
+  --night-50: #f5f6fb;
+  --night-300: #a9afcf;
+  --night-400: #8189ad;
+
+  --lilac-a4: rgba(180, 190, 255, 0.04);
+  --lilac-a7: rgba(180, 190, 255, 0.07);
+  --lilac-a10: rgba(180, 190, 255, 0.10);
+  --lilac-a14: rgba(180, 190, 255, 0.14);
+  --lilac-a20: rgba(180, 190, 255, 0.20);
+
+  --red-500: #ff5c6c;
+  --green-500: #2bd576;
+
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
+
+  --radius-sm: 6px; --radius-md: 8px; --radius-lg: 12px; --radius-xl: 16px; --radius-full: 999px;
+
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", "Helvetica Neue", Ubuntu, system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", "Helvetica Neue", Ubuntu, system-ui, sans-serif;
+  --text-xs: 11px; --text-sm: 12.5px; --text-md: 14px; --text-lg: 16px;
+  --text-xl: 20px; --text-2xl: 26px; --text-3xl: 36px; --text-4xl: 52px;
+
+  --dur-fast: 120ms; --dur-med: 200ms; --dur-slow: 320ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ---------- Semantic ---------- */
+:root {
+  --color-frame: var(--night-1000);
+  --color-panel: var(--night-900);
+  --color-raised: var(--night-850);
+  --color-overlay: rgba(22, 22, 48, 0.82);
+
+  /* Translucent fills, so the cover-art glow tints them. */
+  --color-fill-1: var(--lilac-a4);
+  --color-fill-2: var(--lilac-a7);
+  --color-fill-3: var(--lilac-a10);
+  --color-fill-4: var(--lilac-a14);
+
+  --color-border: var(--lilac-a10);
+  --color-border-strong: var(--lilac-a20);
+
+  --color-text: var(--night-50);
+  --color-text-muted: var(--night-300);
+  --color-text-faint: var(--night-400);
+
+  --color-primary: var(--yellow-500);
+  --color-primary-hover: var(--yellow-400);
+  --color-on-primary: var(--ink-950);
+  --color-primary-soft: rgba(255, 212, 0, 0.14);
+  --color-primary-pale: var(--yellow-300);
+
+  --color-danger: var(--red-500);
+  --color-live: var(--green-500);
+
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.5);
+  --focus-ring: 0 0 0 2px var(--color-panel), 0 0 0 4px var(--color-primary);
+}
+
+/* ---------- Component ---------- */
+:root {
+  --rail-w: 72px;
+  --frame-gap: 8px;
+  --panel-radius: var(--radius-xl);
+  --player-height: 84px;
+
+  --btn-height: 38px;
+  --btn-radius: var(--radius-md);
+  --chip-height: 32px;
+  --input-height: 40px;
+
+  --card-pad: 10px;
+  --card-radius: var(--radius-lg);
+  --cover-radius: var(--radius-sm);
+
+  --row-radius: var(--radius-md);
+  --row-hover: var(--color-fill-2);
+
+  --blur-overlay: blur(24px) saturate(160%);
+}

@@ -193,6 +193,12 @@ Nothing here we need to say`;
       await wait(500);
       return { id, name: 'Preview mix', cover: null, tracks: yt.tracks.filter((t) => !t.video).slice(0, 12) };
     },
+    yt_radio: async ({ id }) => {
+      await wait(400);
+      const all = yt.tracks.filter((t) => !t.video);
+      const at = Math.max(0, all.findIndex((t) => t.id === id));
+      return [...all.slice(at), ...all.slice(0, at)].slice(0, 25);
+    },
     yt_album: async ({ id }) => {
       await wait(400);
       const a = yt.albums.find((x) => x.id === id);

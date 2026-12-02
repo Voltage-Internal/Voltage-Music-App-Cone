@@ -113,6 +113,11 @@ async fn yt_playlist(cat: State<'_, Arc<Catalogue>>, id: String) -> Result<yt::P
 }
 
 #[tauri::command]
+async fn yt_radio(cat: State<'_, Arc<Catalogue>>, id: String) -> Result<Vec<yt::OnlineTrack>, String> {
+    cat.radio(&id).await
+}
+
+#[tauri::command]
 async fn yt_album(cat: State<'_, Arc<Catalogue>>, id: String) -> Result<AlbumDetail, String> {
     cat.album(&id).await
 }
@@ -364,6 +369,7 @@ fn main() {
             account_server,
             account_set_server,
             yt_playlist,
+            yt_radio,
             synced_lyrics,
             app_version,
             update_check,

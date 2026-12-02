@@ -324,6 +324,16 @@ impl Catalogue {
         })
     }
 
+    /// YouTube Music's radio for a song: songs that sound like it, starting with the song itself.
+    pub async fn radio(&self, video_id: &str) -> Result<Vec<OnlineTrack>, String> {
+        if !valid_id(video_id, 11, 11) {
+            return Err("Invalid song id".into());
+        }
+        throttle::CATALOGUE.wait().await.map_err(err)?;
+        let r = self.rp.query().music_radio_track(video_id).await.map_err(err)?;
+        Ok(r.items.iter().map(|t| track(t, None, None)).collect())
+    }
+
     pub async fn artist(&self, id: &str) -> Result<ArtistDetail, String> {
         if !valid_id(id, 5, 64) {
             return Err("Invalid artist id".into());
@@ -1046,6 +1056,17 @@ mod tests {
         let pl = rt.block_on(cat.playlist("PL4fGSI1pDJn688ebB8czINn0_nov50e3A")).unwrap();
         println!("{}: {} tracks", pl.name, pl.tracks.len());
         assert!(pl.tracks.len() > 50, "paging should go past the first page");
+    }
+
+    #[test]
+    #[ignore = "network: talks to YouTube Music"]
+    fn radio_finds_similar_songs() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let cat = Catalogue::new(&std::env::temp_dir().join("voltage-test"));
+        let songs = rt.block_on(cat.radio("dQw4w9WgXcQ")).unwrap();
+        println!("{} songs, e.g. {:?}", songs.len(), songs.iter().take(3).map(|t| &t.title).collect::<Vec<_>>());
+        assert!(songs.len() > 10, "a radio should hold a good few songs");
+        assert!(rt.block_on(cat.radio("not-an-id")).is_err());
     }
 
     #[test]

@@ -539,15 +539,11 @@ function greeting() {
   return hr < 5 ? 'Good night' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
 }
 // Keeps the greeting right when the app stays open across an hour boundary.
-setInterval(() => { const el = $('home-greeting'); if (el) el.replaceChildren(...twoTone(greeting())); }, 60_000);
+setInterval(() => { const el = $('home-greeting'); if (el) el.textContent = greeting(); }, 60_000);
 
 function viewHome() {
   const top = S.home ? S.home.top_tracks.map(trackFromYt) : [];
-  const out = [h('div', { class: 'hero' },
-    h('h1', { class: 'hero-title', id: 'home-greeting' }, ...twoTone(greeting())),
-    top.length ? h('div', { class: 'hero-actions' },
-      h('button', { class: 'btn primary', onclick: () => playTracks(top, 0) }, h('span', { html: I.playSm }), 'Play top songs'),
-      h('button', { class: 'btn square', html: I.shuffle, 'aria-label': 'Shuffle top songs', onclick: () => playTracks(top, Math.floor(Math.random() * top.length), { shuffle: true }) })) : null)];
+  const out = [waveHero()];
   if (S.ytOk === false) out.push(banner(S.ytMsg));
 
   const recent = S.recent.slice(0, 10);
@@ -783,6 +779,7 @@ function viewSettings() {
   const totalMs = S.lib.tracks.reduce((n, t) => n + t.duration_ms, 0);
   return [
     h('div', { class: 'page-title', text: 'Settings' }),
+    appearanceCard(),
     h('div', { class: 'settings-card' },
       h('h3', { text: 'Streaming' }),
       S.ytOk === false
@@ -841,7 +838,7 @@ async function scan(folder) {
 // ---------------------------------------------------------------------------
 // Playback
 // ---------------------------------------------------------------------------
-function playTracks(list, start = 0, { shuffle = S.shuffle, fromAlbum = false, along = false } = {}) {
+function playTracks(list, start = 0, { shuffle = S.shuffle, fromAlbum = false, along = false, wave: fromWave = false } = {}) {
   list = list.filter(Boolean);
   if (!list.length) return;
   // Picking something yourself ends listening along.
@@ -857,6 +854,9 @@ function playTracks(list, start = 0, { shuffle = S.shuffle, fromAlbum = false, a
   if (order[i].kind === 'yt' && S.ytOk === false) { toast(S.ytMsg, true); return; }
   S.queue = order;
   S.queueKey = '';
+  // Playing anything else ends the wave.
+  wave.on = fromWave;
+  renderWaveState();
   invoke('play_queue', { items: order.map((t) => ({ kind: t.kind, id: t.id })), start: i }).catch((e) => toast(String(e), true));
   noteRecent(order[i], { fromAlbum });
 }
@@ -873,13 +873,13 @@ async function playAlbumRef(ref) {
   }
 }
 
-function enqueue(list) {
+function enqueue(list, { quiet = false } = {}) {
   list = list.filter(Boolean);
   if (!list.length) return;
   S.queue.push(...list);
   S.queueKey = '';
   invoke('enqueue', { items: list.map((t) => ({ kind: t.kind, id: t.id })) }).catch((e) => toast(String(e), true));
-  toast(`Added ${plural(list.length, 'song')} to the queue`);
+  if (!quiet) toast(`Added ${plural(list.length, 'song')} to the queue`);
   if (S.queueOpen) renderQueue();
 }
 
@@ -1016,6 +1016,9 @@ async function poll() {
     document.body.classList.toggle('paused', !pb.playing);
     lastSecond = -1;
   }
+
+  renderWaveState();
+  waveTick(pb);
 
   if (pb.error && pb.error !== S.lastError) toast(pb.error, true);
   S.lastError = pb.error;
