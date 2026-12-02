@@ -3,11 +3,12 @@
 //
 // Music comes from two places: YouTube Music (the online catalogue) and the user's own files.
 // Both are turned into one track shape so every list, queue and player view treats them alike:
-//   { key, kind: 'yt' | 'local', id, title, artist, artistRef, album, albumRef, cover, seed, duration_ms }
+//   { key, kind: 'yt' | 'local' | 'sc', id, title, artist, artistRef, album, albumRef, cover, seed, duration_ms }
 // Albums and artists are addressed by refs like 'yt:<browse id>' or 'local:<album id>'.
 
 const TAURI = window.__TAURI__;
-const invoke = TAURI.core.invoke;
+// While a SoundCloud link plays, soundcloud.js answers the player commands instead of the Rust engine.
+const invoke = (cmd, args) => (sc.on && scInvoke(cmd, args)) || TAURI.core.invoke(cmd, args);
 const appWindow = TAURI.window?.getCurrentWindow?.();
 /** Local cover art is served by the Rust side, addressed by album id (never by file path). */
 const artUrl = (albumId) => TAURI.core.convertFileSrc(albumId, 'voltage');
@@ -452,7 +453,7 @@ function trackList(tracks, opts = {}) {
       h('div', { class: 'track-main' },
         cover ? coverEl(t.cover, t.seed) : null,
         h('div', { class: 'track-text' },
-          h('div', { class: 'track-title' }, t.title, t.video ? h('span', { class: 'tag', text: 'Video' }) : null),
+          h('div', { class: 'track-title', text: t.title }),
           artist ? h('div', { class: 'track-artist' }, h('button', { class: 'link', text: t.artist, onclick: (e) => { e.stopPropagation(); goArtistOf(t); } })) : null)),
       album ? h('div', { class: 'track-album' }, t.album && t.albumRef
         ? h('button', { class: 'link', text: t.album, onclick: (e) => { e.stopPropagation(); go('album', t.albumRef); } })
@@ -574,7 +575,9 @@ const runSearch = debounce(async (q) => {
   S.search.loading = true;
   fillSearch();
   try {
-    const data = await invoke('yt_search', { query: q });
+    const data = isSoundCloudLink(q)
+      ? { sc: await invoke('sc_lookup', { url: q.trim() }), tracks: [], artists: [], albums: [] }
+      : await invoke('yt_search', { query: q });
     if (seq !== S.search.seq) return; // a newer search has started
     S.search = { ...S.search, loading: false, data, error: null };
   } catch (e) {
@@ -588,7 +591,7 @@ function fillSearch() {
   const box = $('search-results');
   if (!box || S.view.name !== 'search') return;
   const q = S.search.q.trim();
-  if (!q) { box.replaceChildren(h('div', { class: 'empty', text: 'Search the whole YouTube Music catalogue.' })); return; }
+  if (!q) { box.replaceChildren(h('div', { class: 'empty', text: 'Search the whole YouTube Music catalogue, or paste a SoundCloud link to play it.' })); return; }
 
   const out = [];
   const ql = q.toLowerCase();
@@ -596,6 +599,7 @@ function fillSearch() {
 
   const d = S.search.data;
   if (d) {
+    if (d.sc) out.push(...soundCloudResult(d.sc));
     const songs = d.tracks.map(trackFromYt);
     if (songs.length) out.push(...section('Songs', trackList(songs.slice(0, 10), { album: true })));
     if (d.artists.length) out.push(...section('Artists', h('div', { class: 'row-scroll' }, d.artists.map((a) => artistCard(artistFromYt(a))))));
@@ -613,7 +617,7 @@ function fillSearch() {
 }
 
 function viewSearch() {
-  const box = searchBox('What do you want to listen to?', S.search.q, (e) => { S.search.q = e.target.value; runSearch(S.search.q); }, { autofocus: true });
+  const box = searchBox('Search, or paste a SoundCloud link', S.search.q, (e) => { S.search.q = e.target.value; runSearch(S.search.q); }, { autofocus: true });
   const results = h('div', { id: 'search-results' });
   setTimeout(fillSearch, 0);
   return [h('div', { class: 'page-title', text: 'Search' }), h('div', { class: 'search-hero' }, box), results];
@@ -801,7 +805,8 @@ function viewSettings() {
     h('div', { class: 'settings-card' },
       h('h3', { text: `Voltage Player ${S.version || ''}`.trim() }),
       updateRow(),
-      h('p', { text: 'Free software under the GNU GPL v3. Listening rooms come next.' })),
+      h('p', { text: 'Free software under the GNU GPL v3. Listening rooms come next.' }),
+      h('p', null, legalLink('terms', 'Terms of Service'), ' · ', legalLink('privacy', 'Privacy Policy'))),
   ];
 }
 
@@ -934,7 +939,8 @@ function updateLikeButtons() {
   const on = S.current && S.liked.has(S.current.key);
   for (const id of ['bar-like', 'np-like']) {
     const b = $(id);
-    b.hidden = !S.current;
+    // SoundCloud songs play only from their link, so they can't go in Liked Songs.
+    b.hidden = !S.current || S.current.kind === 'sc';
     b.classList.toggle('on', !!on);
     b.innerHTML = on ? I.heartFill : I.heart;
     b.setAttribute('aria-label', on ? 'Unlike' : 'Like');

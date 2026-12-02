@@ -6,6 +6,7 @@ mod account;
 mod audio;
 mod library;
 mod media;
+mod soundcloud;
 mod throttle;
 mod yt;
 
@@ -115,6 +116,29 @@ async fn yt_playlist(cat: State<'_, Arc<Catalogue>>, id: String) -> Result<yt::P
 #[tauri::command]
 async fn yt_radio(cat: State<'_, Arc<Catalogue>>, id: String) -> Result<Vec<yt::OnlineTrack>, String> {
     cat.radio(&id).await
+}
+
+/// Opens the Terms of Service or Privacy Policy in the default browser. Only these two fixed
+/// pages can be opened, so the page can't use this to launch anything else.
+#[tauri::command]
+fn open_legal(doc: String) -> Result<(), String> {
+    let url = match doc.as_str() {
+        "terms" => "https://github.com/Voltage-Internal/Voltage-Music-App-Cone/blob/main/docs/TERMS.md",
+        "privacy" => "https://github.com/Voltage-Internal/Voltage-Music-App-Cone/blob/main/docs/PRIVACY.md",
+        _ => return Err("Unknown document".into()),
+    };
+    #[cfg(target_os = "windows")]
+    let mut cmd = std::process::Command::new("explorer.exe");
+    #[cfg(target_os = "macos")]
+    let mut cmd = std::process::Command::new("open");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = std::process::Command::new("xdg-open");
+    cmd.arg(url).spawn().map(drop).map_err(|e| format!("Couldn't open your browser: {e}"))
+}
+
+#[tauri::command]
+async fn sc_lookup(url: String) -> Result<soundcloud::ScLink, String> {
+    soundcloud::lookup(&url).await
 }
 
 #[tauri::command]
@@ -370,6 +394,8 @@ fn main() {
             account_set_server,
             yt_playlist,
             yt_radio,
+            sc_lookup,
+            open_legal,
             synced_lyrics,
             app_version,
             update_check,

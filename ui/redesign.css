@@ -351,3 +351,12 @@ input[type="range"]:hover::-webkit-slider-runnable-track {
 .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after {
   animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important;
 }
+
+/* SoundCloud's embed player plays the sound; Voltage's own player bar shows and controls it. */
+.sc-frame { position: fixed; left: -10px; top: -10px; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; }
+
+/* The logo is just the V, cut out of its square and filled with the accent colour. */
+.rail-logo {
+  display: block; width: 30px; height: 30px; border-radius: 0; background: var(--color-primary);
+  -webkit-mask: url("logo-mark.png") center / contain no-repeat; mask: url("logo-mark.png") center / contain no-repeat;
+}

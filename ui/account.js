@@ -201,6 +201,11 @@ function sinceText(unix) {
 // Modal
 // ---------------------------------------------------------------------------
 
+/** A link that opens the Terms of Service or Privacy Policy in the browser. */
+function legalLink(doc, text) {
+  return h('button', { type: 'button', class: 'link accent-link', text, onclick: () => invoke('open_legal', { doc }).catch((e) => toast(String(e), true)) });
+}
+
 function openModal(title, body, { wide = false, locked = false } = {}) {
   const box = $('modal');
   S.modalLocked = locked;
@@ -280,6 +285,7 @@ function openAuth(mode = 'signin', { locked = false } = {}) {
     mode === 'create' ? field('Display name', display, 'Optional. You can change it later.') : null,
     field('Password', password, mode === 'create' ? 'At least 8 characters.' : null),
     err,
+    mode === 'create' ? h('div', { class: 'field-hint' }, 'By creating an account you agree to the ', legalLink('terms', 'Terms of Service'), ' and ', legalLink('privacy', 'Privacy Policy'), '.') : null,
     submit,
     h('div', { class: 'form-switch' },
       mode === 'signin' ? 'New to Voltage? ' : 'Already have an account? ',

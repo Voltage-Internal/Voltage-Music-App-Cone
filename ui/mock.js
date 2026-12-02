@@ -193,6 +193,12 @@ Nothing here we need to say`;
       await wait(500);
       return { id, name: 'Preview mix', cover: null, tracks: yt.tracks.filter((t) => !t.video).slice(0, 12) };
     },
+    open_legal: ({ doc }) => { window.open(`https://github.com/Voltage-Internal/Voltage-Music-App-Cone/blob/main/docs/${doc === 'terms' ? 'TERMS' : 'PRIVACY'}.md`); },
+    sc_lookup: async ({ url }) => {
+      await wait(300);
+      if (!/soundcloud\.com\/./.test(url)) throw new Error("That isn't a SoundCloud link.");
+      return { url, title: 'Flickermood', artist: 'Forss', cover: null, set: url.includes('/sets/') };
+    },
     yt_radio: async ({ id }) => {
       await wait(400);
       const all = yt.tracks.filter((t) => !t.video);
