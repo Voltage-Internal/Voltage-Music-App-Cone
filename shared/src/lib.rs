@@ -20,6 +20,8 @@ pub mod limits {
     pub const EMAIL_MAX: usize = 254;
     pub const AVATAR_BYTES_MAX: usize = 4 * 1024 * 1024;
     pub const BANNER_BYTES_MAX: usize = 8 * 1024 * 1024;
+    /// A whole library (liked songs, playlists, recent plays) as JSON.
+    pub const LIBRARY_BYTES_MAX: usize = 2 * 1024 * 1024;
 }
 
 /// Lowercase letters, digits, `_` and `.`, between the length limits.
@@ -234,4 +236,21 @@ mod tests {
         assert!(!valid_username("has space"));
         assert!(!valid_username("../etc"));
     }
+}
+
+/// Your liked songs, playlists and recent plays, saved with your account so every device you sign
+/// in on has them. The server stores `data` as given (a JSON object) and only checks its size.
+/// `version` goes up by one on every save; 0 means nothing is saved yet.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LibraryDoc {
+    pub version: i64,
+    pub data: Option<serde_json::Value>,
+}
+
+/// A save. `base_version` is the version the client last saw; if another device saved since,
+/// the server answers 409 Conflict with the current [`LibraryDoc`] so the client can merge.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LibraryPut {
+    pub base_version: i64,
+    pub data: serde_json::Value,
 }

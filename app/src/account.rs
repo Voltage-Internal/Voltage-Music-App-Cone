@@ -13,8 +13,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use voltage_shared::{
     ApiError, FriendsList, LoginRequest, NowPlayingTrack, NowPlayingUpdate, Profile, ProfileUpdate, RegisterRequest,
-    Session,
-};
+    Session, LibraryDoc, LibraryPut};
 
 const KEYRING_SERVICE: &str = "VoltagePlayer";
 const KEYRING_USER: &str = "session";
@@ -44,6 +43,14 @@ pub struct Account {
 
 fn keyring() -> Option<keyring::Entry> {
     keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).ok()
+}
+
+/// What a library save did: saved as `version`, or refused because another device saved first.
+#[derive(Debug, serde::Serialize)]
+#[serde(tag = "result", rename_all = "lowercase")]
+pub enum LibrarySave {
+    Saved { version: i64 },
+    Conflict { current: LibraryDoc },
 }
 
 impl Account {
@@ -232,6 +239,39 @@ impl Account {
         }
         let method = if add { Method::POST } else { Method::DELETE };
         self.json(method, &format!("/friends/{name}"), Body::None, true).await
+    }
+
+    /// Your library as last saved from any device.
+    pub async fn library(&self) -> Result<LibraryDoc, String> {
+        self.json(Method::GET, "/me/library", Body::None, true).await
+    }
+
+    /// Saves your library on top of `base_version`. A conflict (another device saved first) isn't
+    /// an error: it comes back with the current library so the caller can merge and retry.
+    pub async fn save_library(&self, base_version: i64, data: serde_json::Value) -> Result<LibrarySave, String> {
+        let token = self.token().ok_or("You're signed out.")?;
+        let resp = self
+            .http
+            .put(format!("{}/api/me/library", self.base()?))
+            .bearer_auth(token)
+            .json(&LibraryPut { base_version, data })
+            .send()
+            .await
+            .map_err(|e| self.net_error(e))?;
+        let status = resp.status();
+        let doc = |r: reqwest::Response| async move {
+            r.json::<LibraryDoc>().await.map_err(|_| "The server sent something this version of Voltage doesn't understand.".to_string())
+        };
+        if status.is_success() {
+            Ok(LibrarySave::Saved { version: doc(resp).await?.version })
+        } else if status == StatusCode::CONFLICT {
+            Ok(LibrarySave::Conflict { current: doc(resp).await? })
+        } else {
+            if status == StatusCode::UNAUTHORIZED {
+                self.store_token(None);
+            }
+            Err(resp.json::<ApiError>().await.map(|e| e.error).unwrap_or_else(|_| format!("The server answered with an error ({status}).")))
+        }
     }
 
     pub async fn now_playing(&self, track: Option<NowPlayingTrack>) -> Result<(), String> {

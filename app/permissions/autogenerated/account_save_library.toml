@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-save-library"
+description = "Enables the account_save_library command without any pre-configured scope."
+commands.allow = ["account_save_library"]
+
+[[permission]]
+identifier = "deny-account-save-library"
+description = "Denies the account_save_library command without any pre-configured scope."
+commands.deny = ["account_save_library"]

@@ -235,3 +235,39 @@ async fn every_route_is_rate_limited_and_hardened() {
     }
     assert!(limited, "one address should hit the per-minute limit");
 }
+
+#[tokio::test]
+async fn library_saves_per_account_and_detects_conflicts() {
+    let s = Server::start().await;
+    let alice = s.register("alice").await;
+    let bob = s.register("bobby").await;
+    let put = |token: &str, base: i64, data: Value| s.http.put(s.url("/me/library")).bearer_auth(token.to_string()).json(&json!({ "base_version": base, "data": data })).send();
+
+    // Nothing saved yet; signed-out requests are refused.
+    let empty: Value = s.get("/me/library", Some(&alice.token)).await.json().await.unwrap();
+    assert_eq!(empty, json!({ "version": 0, "data": null }));
+    assert_eq!(s.get("/me/library", None).await.status(), StatusCode::UNAUTHORIZED);
+
+    // A save from version 0 becomes version 1 and reads back.
+    let lib = json!({ "liked": [{ "t": { "key": "yt:dQw4w9WgXcQ" }, "at": 1 }], "playlists": [] });
+    let r = put(&alice.token, 0, lib.clone()).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.json::<Value>().await.unwrap()["version"], 1);
+    let got: Value = s.get("/me/library", Some(&alice.token)).await.json().await.unwrap();
+    assert_eq!(got, json!({ "version": 1, "data": lib }));
+
+    // A device still on version 0 gets 409 and the current library, to merge and retry.
+    let r = put(&alice.token, 0, json!({ "liked": [] })).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    assert_eq!(r.json::<Value>().await.unwrap(), json!({ "version": 1, "data": lib }));
+
+    // Each account has its own library, and only JSON objects are accepted.
+    let theirs: Value = s.get("/me/library", Some(&bob.token)).await.json().await.unwrap();
+    assert_eq!(theirs["version"], 0);
+    assert_eq!(put(&bob.token, 0, json!([1, 2])).await.unwrap().status(), StatusCode::BAD_REQUEST);
+
+    // Too big is refused before it's stored.
+    let huge = json!({ "x": "a".repeat(voltage_shared::limits::LIBRARY_BYTES_MAX) });
+    let r = put(&bob.token, 0, huge).await.unwrap();
+    assert!(r.status() == StatusCode::PAYLOAD_TOO_LARGE, "got {}", r.status());
+}

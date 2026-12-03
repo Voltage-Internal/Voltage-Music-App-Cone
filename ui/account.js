@@ -54,7 +54,9 @@ async function accountStart() {
   S.account.ready = true;
   updateAccountButton();
   requireAccount();
-  if (S.account.me) refreshFriends();
+  if (S.account.me) { refreshFriends(); syncLibrary(); }
+  // Pick up likes and playlists changed on your other devices.
+  setInterval(() => { if (S.account.me) syncLibrary(); }, 120_000);
   // Friend requests and who's listening change on their own; check once a minute.
   setInterval(() => { if (S.account.me) refreshFriends(); }, 60_000);
   // While music plays, re-announce it every few minutes so friends don't see it go stale.
@@ -270,6 +272,7 @@ function openAuth(mode = 'signin', { locked = false } = {}) {
         toast(mode === 'signin' ? `Signed in as @${S.account.me.username}` : `Welcome to Voltage, ${S.account.me.display_name}`);
         updateAccountButton();
         refreshFriends();
+        syncLibrary();
         sendPresence(true);
         render();
       } catch (e2) {

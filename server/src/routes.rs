@@ -10,8 +10,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use voltage_shared::{
-    limits, valid_email, valid_username, FriendsList, LoginRequest, NowPlaying, NowPlayingUpdate, Profile, ProfileUpdate,
-    RegisterRequest, Session,
+    limits, valid_email, valid_username, FriendsList, LibraryDoc, LibraryPut, LoginRequest, NowPlaying, NowPlayingUpdate,
+    Profile, ProfileUpdate, RegisterRequest, Session,
 };
 
 use crate::auth::{self, Authed, MaybeAuthed};
@@ -30,6 +30,7 @@ pub fn router(state: AppState) -> Router {
         .route("/me/avatar", put(upload_avatar).layer(DefaultBodyLimit::max(limits::AVATAR_BYTES_MAX + 1)))
         .route("/me/banner", put(upload_banner).layer(DefaultBodyLimit::max(limits::BANNER_BYTES_MAX + 1)))
         .route("/me/now-playing", put(now_playing))
+        .route("/me/library", get(library).put(save_library).layer(DefaultBodyLimit::max(limits::LIBRARY_BYTES_MAX + 1024)))
         .route("/users/{username}", get(user))
         .route("/friends", get(friends))
         .route("/friends/{username}", post(add_friend).delete(remove_friend))
@@ -321,6 +322,37 @@ async fn now_playing(State(st): State<AppState>, a: Authed, Json(up): Json<NowPl
     let id = a.user_id;
     st.db.call(move |c| db::set_now_playing(c, id, json.as_deref())).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn library_doc(version: i64, data: Option<String>) -> Result<LibraryDoc, ApiErr> {
+    let data = data.map(|d| serde_json::from_str(&d)).transpose().map_err(|_| ApiErr::internal())?;
+    Ok(LibraryDoc { version, data })
+}
+
+/// Your liked songs, playlists and recent plays, as last saved from any of your devices.
+async fn library(State(st): State<AppState>, a: Authed) -> Result<Json<LibraryDoc>, ApiErr> {
+    let id = a.user_id;
+    let (version, data) = st.db.call(move |c| db::library(c, id)).await?;
+    Ok(Json(library_doc(version, data)?))
+}
+
+async fn save_library(State(st): State<AppState>, a: Authed, Json(put): Json<LibraryPut>) -> Result<Response, ApiErr> {
+    if !st.limiter.allow(&format!("lib:{}", a.user_id), 60, Duration::from_secs(60)) {
+        return Err(ApiErr::too_many());
+    }
+    if !put.data.is_object() {
+        return Err(ApiErr::bad("A library must be a JSON object."));
+    }
+    let data = serde_json::to_string(&put.data).map_err(|_| ApiErr::internal())?;
+    if data.len() > limits::LIBRARY_BYTES_MAX {
+        return Err(ApiErr::new(StatusCode::PAYLOAD_TOO_LARGE, "Your library is too big to save."));
+    }
+    let (id, base) = (a.user_id, put.base_version);
+    match st.db.call(move |c| db::save_library(c, id, base, &data)).await? {
+        Ok(version) => Ok(Json(LibraryDoc { version, data: None }).into_response()),
+        // Another device saved first: send what's there so the client can merge and retry.
+        Err((version, data)) => Ok((StatusCode::CONFLICT, Json(library_doc(version, data)?)).into_response()),
+    }
 }
 
 async fn user(State(st): State<AppState>, MaybeAuthed(viewer): MaybeAuthed, Path(username): Path<String>) -> Result<Json<Profile>, ApiErr> {

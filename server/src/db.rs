@@ -29,6 +29,12 @@ CREATE TABLE IF NOT EXISTS sessions (
     last_used  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS libraries (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    version    INTEGER NOT NULL,
+    data       TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS friendships (
     requester  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     addressee  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -231,6 +237,31 @@ pub fn set_now_playing(c: &Connection, id: i64, json: Option<&str>) -> Result<()
         params![json, json.map(|_| now()), id],
     )?;
     Ok(())
+}
+
+/// The saved library: (version, JSON text). (0, None) when nothing is saved yet.
+pub fn library(c: &Connection, id: i64) -> Result<(i64, Option<String>), ApiErr> {
+    Ok(c.query_row("SELECT version, data FROM libraries WHERE user_id = ?1", params![id], |r| Ok((r.get(0)?, Some(r.get(1)?))))
+        .optional()?
+        .unwrap_or((0, None)))
+}
+
+/// Saves the library if `base` is still the current version. Ok(new version), or Err with the
+/// current version and data when another device saved first.
+pub fn save_library(c: &mut Connection, id: i64, base: i64, data: &str) -> Result<Result<i64, (i64, Option<String>)>, ApiErr> {
+    let tx = c.transaction()?;
+    let current = library(&tx, id)?;
+    if current.0 != base {
+        return Ok(Err(current));
+    }
+    let next = base + 1;
+    tx.execute(
+        "INSERT INTO libraries (user_id, version, data, updated_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(user_id) DO UPDATE SET version = excluded.version, data = excluded.data, updated_at = excluded.updated_at",
+        params![id, next, data, now()],
+    )?;
+    tx.commit()?;
+    Ok(Ok(next))
 }
 
 pub fn relation(c: &Connection, me: i64, other: i64) -> Result<Relation, ApiErr> {

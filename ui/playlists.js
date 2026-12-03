@@ -13,6 +13,7 @@ function playlists() {
 function savePlaylists() {
   save('playlists', S.playlists);
   renderSidebar();
+  libraryChanged();
 }
 
 /** Liked Songs and your playlists, in the sidebar. */
@@ -49,6 +50,7 @@ function viewPlaylist() {
     // Two clicks, since a deleted playlist can't be brought back.
     if (remove.dataset.armed) {
       S.playlists = playlists().filter((x) => x.id !== p.id);
+      notePlaylistDeleted(p.id);
       savePlaylists();
       toast(`Deleted ${p.name}`);
       go('library');
@@ -88,6 +90,7 @@ function newPlaylistId() {
 }
 
 function addPlaylist(p) {
+  p.updatedAt = Date.now();
   S.playlists = [p, ...playlists()];
   savePlaylists();
   go('playlist', p.id);
@@ -117,6 +120,7 @@ function openNewPlaylist() {
 function addToPlaylist(p, t) {
   if (p.tracks.some((x) => x.key === t.key)) { toast(`Already in ${p.name}`); return; }
   p.tracks.push(snapshotTrack(t));
+  p.updatedAt = Date.now();
   savePlaylists();
   if (S.view.name === 'playlist' && S.view.arg === p.id) render();
   toast(`Added to ${p.name}`);
@@ -124,6 +128,7 @@ function addToPlaylist(p, t) {
 
 function removeFromPlaylist(p, t) {
   p.tracks = p.tracks.filter((x) => x.key !== t.key);
+  p.updatedAt = Date.now();
   savePlaylists();
   render();
 }

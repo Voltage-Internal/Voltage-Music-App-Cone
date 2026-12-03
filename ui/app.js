@@ -907,8 +907,10 @@ function noteRecent(t, { fromAlbum = false } = {}) {
     entry = { ref: key, song: { key, kind, id, title, artist, artistRef, album, albumRef, cover, seed, duration_ms, video } };
   }
   if (!entry) return;
+  entry.at = Date.now();
   S.recent = [entry, ...S.recent.filter((a) => a.ref !== entry.ref)].slice(0, 20);
   save('recentPlays', S.recent);
+  libraryChanged();
 }
 
 function recentCard(r) {
@@ -925,6 +927,8 @@ function toggleLike(t) {
   }
   save('likedTracks', [...S.liked.values()]);
   const on = S.liked.has(t.key);
+  noteLiked(t.key, on);
+  libraryChanged();
   for (const row of document.querySelectorAll('.track[data-key]')) {
     if (row.dataset.key !== t.key) continue;
     const btn = row.querySelector('.like');

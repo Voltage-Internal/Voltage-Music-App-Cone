@@ -33,6 +33,8 @@ fn main() {
             "account_friends",
             "account_friend",
             "account_now_playing",
+            "account_library",
+            "account_save_library",
             "play_queue",
             "enqueue",
             "toggle",

@@ -50,6 +50,8 @@
     "allow-set-volume",
     "allow-set-repeat",
     "allow-stop",
-    "allow-playback-state"
+    "allow-playback-state",
+    "allow-account-library",
+    "allow-account-save-library"
   ]
 }

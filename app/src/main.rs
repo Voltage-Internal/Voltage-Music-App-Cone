@@ -252,6 +252,16 @@ async fn account_friend(acct: Acct<'_>, username: String, add: bool) -> Result<P
 }
 
 #[tauri::command]
+async fn account_library(acct: Acct<'_>) -> Result<voltage_shared::LibraryDoc, String> {
+    acct.library().await
+}
+
+#[tauri::command]
+async fn account_save_library(acct: Acct<'_>, base_version: i64, data: serde_json::Value) -> Result<account::LibrarySave, String> {
+    acct.save_library(base_version, data).await
+}
+
+#[tauri::command]
 async fn account_now_playing(acct: Acct<'_>, track: Option<NowPlayingTrack>) -> Result<(), String> {
     acct.now_playing(track).await
 }
@@ -415,6 +425,8 @@ fn main() {
             account_friends,
             account_friend,
             account_now_playing,
+            account_library,
+            account_save_library,
             play_queue,
             enqueue,
             toggle,

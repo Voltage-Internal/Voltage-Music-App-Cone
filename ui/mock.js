@@ -110,7 +110,9 @@ Nothing here we need to say`;
     friends: 3, now_playing: null, relation: 'friend', ...extra,
   });
   const np = (t, ago) => ({ kind: 'yt', id: t.id, title: t.title, artist: t.artist, cover: t.cover, since: nowSecs() - ago });
+  const lib = () => acct.libraries[acct.me?.username] || { version: 0, data: null };
   const acct = {
+    libraries: {},
     server: 'https://voltage.example.com',
     me: null,
     people: {
@@ -169,6 +171,15 @@ Nothing here we need to say`;
       return p;
     },
     account_now_playing: () => null,
+    // One library per account, versioned like the real server (409 when saving from an old version).
+    account_library: async () => { await wait(150); return { ...lib() }; },
+    account_save_library: async ({ baseVersion, data }) => {
+      await wait(150);
+      const cur = lib();
+      if (baseVersion !== cur.version) return { result: 'conflict', current: { ...cur } };
+      acct.libraries[acct.me.username] = { version: baseVersion + 1, data: JSON.parse(JSON.stringify(data)) };
+      return { result: 'saved', version: baseVersion + 1 };
+    },
     yt_home: async () => {
       await wait(500);
       const all = yt.tracks.filter((t) => !t.video);
