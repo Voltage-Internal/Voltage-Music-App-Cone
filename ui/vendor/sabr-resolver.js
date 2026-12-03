@@ -875,7 +875,7 @@
             default: "./dist/src/platform/cf-worker.js"
           }
         },
-        author: "LuanRT <luan.lrt4@gmail.com> (https://github.com/LuanRT)",
+        author: "LuanRT (https://github.com/LuanRT)",
         funding: [
           "https://github.com/sponsors/LuanRT"
         ],

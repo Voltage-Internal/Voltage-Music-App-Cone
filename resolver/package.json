@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Builds ui/vendor/sabr-resolver.js: YouTube audio over SABR for Voltage Player's hidden resolver window.",
   "scripts": {
-    "build": "esbuild src/entry.js --bundle --format=iife --platform=browser --target=es2022 --legal-comments=inline --outfile=../ui/vendor/sabr-resolver.js"
+    "build": "esbuild src/entry.js --bundle --format=iife --platform=browser --target=es2022 --legal-comments=inline --outfile=../ui/vendor/sabr-resolver.js && node -e \"const fs=require('fs'),f='../ui/vendor/sabr-resolver.js';fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace(/ <[^<>@ ]+@[^<> ]+>/g,''))\""
   },
   "dependencies": {
     "bgutils-js": "4.0.3",

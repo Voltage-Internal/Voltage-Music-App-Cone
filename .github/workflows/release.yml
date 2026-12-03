@@ -78,6 +78,8 @@ jobs:
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Kept out of the source; set with `gh secret set VOLTAGE_SERVER_URL`.
+          VOLTAGE_SERVER_URL: ${{ secrets.VOLTAGE_SERVER_URL }}
         with:
           tauriScript: cargo tauri
           projectPath: app

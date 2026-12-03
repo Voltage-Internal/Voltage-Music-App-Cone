@@ -20,15 +20,8 @@ const KEYRING_USER: &str = "session";
 
 /// Server address baked in at build time, so an installer can ship pointing at your server:
 /// `set VOLTAGE_SERVER_URL=https://music.example.com` before `cargo tauri build`.
-/// Without it, release builds use the voltage server on AWS, so the app connects with no setup.
-pub const DEFAULT_SERVER: Option<&str> = match option_env!("VOLTAGE_SERVER_URL") {
-    Some(url) => Some(url),
-    None if cfg!(debug_assertions) => None,
-    None => Some(VOLTAGE_SERVER),
-};
-
-/// The voltage team's account server (EC2, eu-north-1).
-pub const VOLTAGE_SERVER: &str = "https://13-50-254-99.sslip.io";
+/// Without it, the user enters a server address in the app. Release builds get it from a CI secret.
+pub const DEFAULT_SERVER: Option<&str> = option_env!("VOLTAGE_SERVER_URL");
 
 pub struct Account {
     http: reqwest::Client,
