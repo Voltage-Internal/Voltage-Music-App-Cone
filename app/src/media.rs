@@ -228,6 +228,16 @@ impl StreamBuffer {
         self.ready.notify_all();
     }
 
+    /// Waits up to `timeout` for the first bytes. False if none came: timed out, failed or cancelled.
+    pub fn wait_started(&self, timeout: Duration) -> bool {
+        let st = self.lock();
+        let (st, _) = self
+            .ready
+            .wait_timeout_while(st, timeout, |s| s.data.is_empty() && !s.done && !s.cancelled)
+            .unwrap_or_else(|e| e.into_inner());
+        !st.data.is_empty()
+    }
+
     /// The track was skipped: stop downloading and let any blocked reader return.
     pub fn cancel(&self) {
         let mut st = self.lock();
@@ -351,6 +361,47 @@ mod tests {
         buf.set_total(10);
         let mut r = StreamReader::new(buf);
         assert_eq!(r.seek(SeekFrom::End(-4)).unwrap(), 6);
+    }
+
+    /// Decodes and seeks a real file fed through a StreamBuffer, as streamed audio arrives.
+    /// Run with VOLTAGE_TEST_AUDIO=<path> cargo test decodes_file -- --ignored.
+    #[test]
+    #[ignore = "needs an audio file in VOLTAGE_TEST_AUDIO"]
+    fn decodes_file_through_stream_buffer() {
+        let path = std::env::var("VOLTAGE_TEST_AUDIO").expect("set VOLTAGE_TEST_AUDIO");
+        let bytes = std::fs::read(&path).unwrap();
+        let buf = StreamBuffer::new();
+        buf.set_total(bytes.len() as u64);
+        let producer = Arc::clone(&buf);
+        let feeder = std::thread::spawn(move || {
+            for chunk in bytes.chunks(64 * 1024) {
+                producer.push(chunk);
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            producer.finish(None);
+        });
+        let mut src = SymphSource::new(Box::new(StreamReader::new(buf)), Some("m4a")).unwrap();
+        let dur = src.total_duration();
+        let peak = (0..200_000).filter_map(|_| src.next()).fold(0f32, |m, s| m.max(s.abs()));
+        assert!(peak > 0.01, "decoded audio is silent");
+        src.try_seek(Duration::from_secs(60)).unwrap();
+        assert!(src.next().is_some(), "nothing after seeking to 1:00");
+        feeder.join().unwrap();
+        println!("{} Hz, {} ch, duration {dur:?}, peak {peak:.2}", src.sample_rate(), src.channels());
+    }
+
+    #[test]
+    fn wait_started_sees_first_bytes_or_failure() {
+        let buf = StreamBuffer::new();
+        let p = Arc::clone(&buf);
+        std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(30)); p.push(b"x"); });
+        assert!(buf.wait_started(Duration::from_secs(2)));
+
+        let failed = StreamBuffer::new();
+        failed.finish(Some("no stream".into()));
+        assert!(!failed.wait_started(Duration::from_secs(2)));
+
+        assert!(!StreamBuffer::new().wait_started(Duration::from_millis(20)));
     }
 
     #[test]

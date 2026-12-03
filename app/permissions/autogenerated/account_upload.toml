@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-upload"
+description = "Enables the account_upload command without any pre-configured scope."
+commands.allow = ["account_upload"]
+
+[[permission]]
+identifier = "deny-account-upload"
+description = "Denies the account_upload command without any pre-configured scope."
+commands.deny = ["account_upload"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sabr-end"
+description = "Enables the sabr_end command without any pre-configured scope."
+commands.allow = ["sabr_end"]
+
+[[permission]]
+identifier = "deny-sabr-end"
+description = "Denies the sabr_end command without any pre-configured scope."
+commands.deny = ["sabr_end"]

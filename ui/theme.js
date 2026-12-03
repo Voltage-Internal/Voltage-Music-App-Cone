@@ -106,7 +106,7 @@ function appearanceCard() {
       style: `--bg-frame:${b.c[0]};--bg-panel:${b.c[1]}`,
     }, h('span', { class: 'bg-chip' }), b.name))),
     toggle('Cover colours', 'Tint the page with the playing song\'s cover', 'coverTint'),
-    toggle('Animations', 'Moving Wave dots and page transitions', 'motion'),
+    toggle('Animations', 'Moving Surge dots and page transitions', 'motion'),
     h('div', { class: 'form-row', style: 'justify-content:flex-start' },
       h('button', { class: 'btn small', text: 'Reset to default', onclick: () => update({ ...THEME_DEFAULTS }) })));
 }

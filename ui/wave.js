@@ -1,5 +1,5 @@
 'use strict';
-// Wave: an endless mix of songs you already play and new songs that sound like them. Familiar
+// Surge (called wave in the code): an endless mix of songs you already play and new songs that sound like them. Familiar
 // songs come from your likes, recent plays and playlists; new ones from YouTube Music's radio
 // for a few of those songs. The queue tops itself up while the wave plays.
 
@@ -73,7 +73,7 @@ async function startWave() {
   try {
     wave.played = new Set();
     const batch = await waveBatch();
-    if (!batch.length) { toast('Like or play a few songs first, then your wave can start.', true); return; }
+    if (!batch.length) { toast('Like or play a few songs first, then Surge can start.', true); return; }
     playTracks(batch, 0, { shuffle: false, wave: true });
   } catch (e) {
     toast(String(e.message || e), true);
@@ -125,9 +125,9 @@ function openWaveSettings() {
   },
     h('div', { class: 'field' }, h('div', { class: 'field-label', text: 'Discovery' }),
       h('div', { class: 'wave-opts', role: 'group', 'aria-label': 'Discovery' }, opts),
-      h('div', { class: 'field-hint', text: 'How much of your wave is songs you haven\'t played yet.' })),
-    h('button', { class: 'btn accent block', type: 'submit', text: 'Play wave' }));
-  openModal('Your wave', form);
+      h('div', { class: 'field-hint', text: 'How much of Surge is songs you haven\'t played yet.' })),
+    h('button', { class: 'btn accent block', type: 'submit', text: 'Play Surge' }));
+  openModal('Surge', form);
 }
 
 // ---------------------------------------------------------------------------
@@ -136,12 +136,12 @@ function openWaveSettings() {
 
 function waveHero() {
   const play = h('button', { class: 'btn primary wave-play', id: 'wave-play', onclick: waveToggle });
-  const glyph = h('button', { class: 'wave-glyph', 'aria-label': 'Wave settings', onclick: openWaveSettings }, h('canvas', { 'aria-hidden': 'true' }));
+  const glyph = h('button', { class: 'wave-glyph', 'aria-label': 'Surge settings', onclick: openWaveSettings }, h('canvas', { 'aria-hidden': 'true' }));
   const el = h('div', { class: 'hero wave-hero' },
     h('div', { class: 'hero-kicker', id: 'home-greeting', text: greeting() }),
-    h('h1', { class: 'hero-title' }, h('span', { text: 'Your ' }), h('span', { class: 'hl', text: 'Wave' })),
+    h('h1', { class: 'hero-title' }, h('span', { text: 'Voltage ' }), h('span', { class: 'hl', text: 'Surge' })),
     h('div', { class: 'hero-actions' }, play,
-      h('button', { class: 'btn square', html: I.settings, 'aria-label': 'Wave settings', onclick: openWaveSettings })),
+      h('button', { class: 'btn square', html: I.settings, 'aria-label': 'Surge settings', onclick: openWaveSettings })),
     glyph);
   requestAnimationFrame(() => { renderWaveState(); waveGlyph(glyph.firstChild); });
   return el;

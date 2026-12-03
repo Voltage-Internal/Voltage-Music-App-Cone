@@ -322,6 +322,9 @@ impl Engine {
                 _ => None,
             })
             .collect();
+        if let Some(next) = ids.first() {
+            crate::sabr::prefetch(next);
+        }
         if !ids.is_empty() {
             self.resolver.prefetch_many(ids);
         }
@@ -418,6 +421,16 @@ fn open(item: &QueueItem, resolver: &Resolver) -> Result<(SymphSource, Option<Ar
             Ok((src, None))
         }
         ItemSource::Online(id) => {
+            // YouTube's SABR stream first; yt-dlp when it isn't ready or doesn't start in time.
+            if let Some(buf) = crate::sabr::stream(id) {
+                match SymphSource::new(Box::new(StreamReader::new(Arc::clone(&buf))), Some("m4a")) {
+                    Ok(src) => return Ok((src, Some(buf))),
+                    Err(e) => {
+                        buf.cancel();
+                        eprintln!("SABR audio for {id} didn't decode, using yt-dlp: {e}");
+                    }
+                }
+            }
             let url = resolver.resolve(id)?;
             let buf = resolver.download(url);
             match SymphSource::new(Box::new(StreamReader::new(Arc::clone(&buf))), Some("m4a")) {

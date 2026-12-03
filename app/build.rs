@@ -1,3 +1,52 @@
 fn main() {
-    tauri_build::build()
+    // Every command gets an allow-<name> permission. capabilities/default.json grants the main
+    // window all but the sabr_* ones; capabilities/resolver.json grants the hidden resolver
+    // window only those. A new command must be added here and to one of those files.
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
+            "default_music_dir",
+            "scan_library",
+            "lyrics",
+            "yt_status",
+            "yt_prefetch",
+            "yt_home",
+            "yt_search",
+            "yt_album",
+            "yt_artist",
+            "yt_lyrics",
+            "account_server",
+            "account_set_server",
+            "yt_playlist",
+            "yt_radio",
+            "sc_lookup",
+            "open_legal",
+            "synced_lyrics",
+            "app_version",
+            "update_check",
+            "update_install",
+            "account_me",
+            "account_register",
+            "account_login",
+            "account_logout",
+            "account_update",
+            "account_upload",
+            "account_profile",
+            "account_friends",
+            "account_friend",
+            "account_now_playing",
+            "play_queue",
+            "enqueue",
+            "toggle",
+            "next",
+            "prev",
+            "seek",
+            "set_volume",
+            "set_repeat",
+            "stop",
+            "playback_state",
+            "sabr_ready",
+            "sabr_meta",
+            "sabr_chunk",
+            "sabr_end",
+    ])))
+    .expect("failed to run tauri-build");
 }

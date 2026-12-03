@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-friends"
+description = "Enables the account_friends command without any pre-configured scope."
+commands.allow = ["account_friends"]
+
+[[permission]]
+identifier = "deny-account-friends"
+description = "Denies the account_friends command without any pre-configured scope."
+commands.deny = ["account_friends"]

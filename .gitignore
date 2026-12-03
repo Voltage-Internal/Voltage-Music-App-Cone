@@ -10,3 +10,6 @@
 # MemPalace per-project files (issue #185)
 mempalace.yaml
 entities.json
+
+# Resolver build inputs; the bundle it makes (ui/vendor/sabr-resolver.js) is committed
+/resolver/node_modules

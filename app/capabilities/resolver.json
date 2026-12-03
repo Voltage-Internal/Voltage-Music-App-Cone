@@ -1,0 +1,20 @@
+{
+  "identifier": "resolver",
+  "description": "The hidden resolver window: https://www.youtube.com/robots.txt with Voltage's resolver script injected (it can't navigate anywhere else; Tauri matches the page's origin, hence the pattern). It gets only its own sabr_* commands and the events that start and cancel songs.",
+  "windows": [
+    "resolver"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-sabr-ready",
+    "allow-sabr-meta",
+    "allow-sabr-chunk",
+    "allow-sabr-end"
+  ],
+  "remote": {
+    "urls": [
+      "https://www.youtube.com/*"
+    ]
+  }
+}

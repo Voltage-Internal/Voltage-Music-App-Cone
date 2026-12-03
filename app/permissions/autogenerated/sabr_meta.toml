@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sabr-meta"
+description = "Enables the sabr_meta command without any pre-configured scope."
+commands.allow = ["sabr_meta"]
+
+[[permission]]
+identifier = "deny-sabr-meta"
+description = "Denies the sabr_meta command without any pre-configured scope."
+commands.deny = ["sabr_meta"]

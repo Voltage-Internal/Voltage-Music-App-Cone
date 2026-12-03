@@ -6,6 +6,7 @@ mod account;
 mod audio;
 mod library;
 mod media;
+mod sabr;
 mod soundcloud;
 mod throttle;
 mod yt;
@@ -379,6 +380,10 @@ fn main() {
                 responder.respond(response);
             });
         })
+        .setup(|app| {
+            sabr::init(app.handle());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             default_music_dir,
             scan_library,
@@ -420,6 +425,10 @@ fn main() {
             set_repeat,
             stop,
             playback_state,
+            sabr::sabr_ready,
+            sabr::sabr_meta,
+            sabr::sabr_chunk,
+            sabr::sabr_end,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Voltage Player");
