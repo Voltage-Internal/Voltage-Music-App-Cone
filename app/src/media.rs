@@ -228,14 +228,11 @@ impl StreamBuffer {
         self.ready.notify_all();
     }
 
-    /// Waits up to `timeout` for the first bytes. False if none came: timed out, failed or cancelled.
-    pub fn wait_started(&self, timeout: Duration) -> bool {
+    /// (has bytes, failed): failed means finished or cancelled without a single byte.
+    pub fn progress(&self) -> (bool, bool) {
         let st = self.lock();
-        let (st, _) = self
-            .ready
-            .wait_timeout_while(st, timeout, |s| s.data.is_empty() && !s.done && !s.cancelled)
-            .unwrap_or_else(|e| e.into_inner());
-        !st.data.is_empty()
+        let has = !st.data.is_empty();
+        (has, !has && (st.done || st.cancelled))
     }
 
     /// The track was skipped: stop downloading and let any blocked reader return.
@@ -391,17 +388,17 @@ mod tests {
     }
 
     #[test]
-    fn wait_started_sees_first_bytes_or_failure() {
+    fn progress_reports_bytes_or_failure() {
         let buf = StreamBuffer::new();
-        let p = Arc::clone(&buf);
-        std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(30)); p.push(b"x"); });
-        assert!(buf.wait_started(Duration::from_secs(2)));
-
+        assert_eq!(buf.progress(), (false, false));
+        buf.push(b"x");
+        assert_eq!(buf.progress(), (true, false));
         let failed = StreamBuffer::new();
         failed.finish(Some("no stream".into()));
-        assert!(!failed.wait_started(Duration::from_secs(2)));
-
-        assert!(!StreamBuffer::new().wait_started(Duration::from_millis(20)));
+        assert_eq!(failed.progress(), (false, true));
+        let skipped = StreamBuffer::new();
+        skipped.cancel();
+        assert_eq!(skipped.progress(), (false, true));
     }
 
     #[test]

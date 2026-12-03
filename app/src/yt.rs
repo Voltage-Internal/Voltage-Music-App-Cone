@@ -787,8 +787,10 @@ impl Resolver {
         // AAC in M4A only: the decoder has no Opus support, and YouTube always offers AAC.
         cmd.args(["-f", "bestaudio[ext=m4a][acodec^=mp4a]/bestaudio[acodec^=mp4a]"]);
         cmd.args(["--no-warnings", "--no-playlist", "--no-progress", "--ignore-errors", "--simulate"]);
-        // The HLS playlist is never used, so don't download it.
-        cmd.args(["--extractor-args", "youtube:skip=hls"]);
+        // The HLS playlist is never used, so don't download it. The Vision Pro client's links play
+        // at once; the TV client's (yt-dlp's pick when a JS runtime is present) are refused for
+        // several seconds first, so it's only the fallback.
+        cmd.args(["--extractor-args", "youtube:skip=hls;player_client=visionos,tv"]);
         cmd.args(["--print", "%(id)s %(url)s"]);
         if let Some(js) = &runner.js_runtime {
             cmd.args(["--js-runtimes", js]);
@@ -894,8 +896,11 @@ async fn download_ranged(http: &reqwest::Client, url: &str, out: &StreamBuffer) 
             None => pos + CHUNK - 1,
         };
 
-        // A dropped connection on one chunk is retried before giving up on the song.
+        // A dropped connection on one chunk is retried before giving up on the song. Some fresh
+        // links (YouTube's TV client) answer 403 for about a second before they start working, so
+        // a 403 on the first request is retried quickly for a few seconds.
         let mut attempt = 0;
+        let mut early_403s = 0;
         let mut resp = loop {
             attempt += 1;
             let r = http
@@ -906,10 +911,12 @@ async fn download_ranged(http: &reqwest::Client, url: &str, out: &StreamBuffer) 
                 .and_then(|r| r.error_for_status());
             match r {
                 Ok(r) => break r,
-                Err(e) if attempt < 3 => {
-                    tokio::time::sleep(Duration::from_millis(400 * attempt)).await;
-                    let _ = e;
+                Err(e) if pos == 0 && e.status() == Some(reqwest::StatusCode::FORBIDDEN) && early_403s < 20 => {
+                    early_403s += 1;
+                    attempt -= 1;
+                    tokio::time::sleep(Duration::from_millis(200)).await;
                 }
+                Err(_) if attempt < 3 => tokio::time::sleep(Duration::from_millis(400 * attempt)).await,
                 Err(e) => return Err(format!("Download failed: {e}")),
             }
         };

@@ -45,6 +45,8 @@ fn main() {
             "set_repeat",
             "stop",
             "playback_state",
+            "app_quit",
+            "hide_to_tray",
             "sabr_ready",
             "sabr_meta",
             "sabr_chunk",

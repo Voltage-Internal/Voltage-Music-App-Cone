@@ -388,7 +388,7 @@ impl Engine {
 /// once the user has moved on.
 fn open_with_retries(
     item: &QueueItem,
-    resolver: &Resolver,
+    resolver: &Arc<Resolver>,
     still_wanted: impl Fn() -> bool,
 ) -> Result<(SymphSource, Option<Arc<StreamBuffer>>), String> {
     let ItemSource::Online(id) = &item.source else { return open(item, resolver) };
@@ -412,7 +412,7 @@ fn open_with_retries(
 }
 
 /// Opens a queue item into a decodable source. Runs on a loader thread; may block.
-fn open(item: &QueueItem, resolver: &Resolver) -> Result<(SymphSource, Option<Arc<StreamBuffer>>), String> {
+fn open(item: &QueueItem, resolver: &Arc<Resolver>) -> Result<(SymphSource, Option<Arc<StreamBuffer>>), String> {
     match &item.source {
         ItemSource::Local(path) => {
             let file = File::open(path).map_err(|e| format!("Can't open {}: {e}", path.display()))?;
@@ -421,18 +421,7 @@ fn open(item: &QueueItem, resolver: &Resolver) -> Result<(SymphSource, Option<Ar
             Ok((src, None))
         }
         ItemSource::Online(id) => {
-            // YouTube's SABR stream first; yt-dlp when it isn't ready or doesn't start in time.
-            if let Some(buf) = crate::sabr::stream(id) {
-                match SymphSource::new(Box::new(StreamReader::new(Arc::clone(&buf))), Some("m4a")) {
-                    Ok(src) => return Ok((src, Some(buf))),
-                    Err(e) => {
-                        buf.cancel();
-                        eprintln!("SABR audio for {id} didn't decode, using yt-dlp: {e}");
-                    }
-                }
-            }
-            let url = resolver.resolve(id)?;
-            let buf = resolver.download(url);
+            let buf = first_stream(id, resolver)?;
             match SymphSource::new(Box::new(StreamReader::new(Arc::clone(&buf))), Some("m4a")) {
                 Ok(src) => Ok((src, Some(buf))),
                 Err(e) => {
@@ -441,5 +430,84 @@ fn open(item: &QueueItem, resolver: &Resolver) -> Result<(SymphSource, Option<Ar
                 }
             }
         }
+    }
+}
+
+/// How long to wait for any audio before giving up on a song.
+const FIRST_AUDIO: Duration = Duration::from_secs(20);
+
+/// Starts a song both ways at once, over YouTube's SABR stream and through yt-dlp, and returns
+/// whichever sends audio first; the other is cancelled. SABR has the next song in the queue
+/// downloading already, but makes a fresh stream wait a few seconds; yt-dlp is quick for a song
+/// whose link it looked up when you hovered it. Either alone keeps songs playing if the other breaks.
+fn first_stream(id: &str, resolver: &Arc<Resolver>) -> Result<Arc<StreamBuffer>, String> {
+    let t0 = std::time::Instant::now();
+    let sabr = crate::sabr::begin(id);
+    if let Some((_, buf)) = &sabr {
+        if buf.progress().0 {
+            eprintln!("{id}: SABR, already downloading");
+            return Ok(Arc::clone(buf));
+        }
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (r, vid) = (Arc::clone(resolver), id.to_string());
+    thread::spawn(move || {
+        let _ = tx.send(r.resolve(&vid).map(|url| r.download(url)));
+    });
+    let deadline = std::time::Instant::now() + FIRST_AUDIO;
+    let mut ytdlp: Option<Result<Arc<StreamBuffer>, String>> = None;
+    let finish = |sabr: &Option<(u64, Arc<StreamBuffer>)>, ytdlp: Option<Result<Arc<StreamBuffer>, String>>, rx: std::sync::mpsc::Receiver<Result<Arc<StreamBuffer>, String>>| {
+        if let Some((job, buf)) = sabr {
+            crate::sabr::cancel(*job, buf);
+        }
+        match ytdlp {
+            Some(Ok(buf)) => buf.cancel(),
+            // Still looking the song up: cancel its download once it starts.
+            None => drop(thread::spawn(move || {
+                if let Ok(Ok(buf)) = rx.recv() {
+                    buf.cancel();
+                }
+            })),
+            Some(Err(_)) => {}
+        }
+    };
+    loop {
+        if ytdlp.is_none() {
+            if let Ok(res) = rx.try_recv() {
+                ytdlp = Some(res);
+            }
+        }
+        let sabr_state = sabr.as_ref().map(|(_, b)| b.progress());
+        if let Some((true, _)) = sabr_state {
+            let buf = Arc::clone(&sabr.as_ref().expect("sabr").1);
+            eprintln!("{id}: SABR first, {} ms (yt-dlp: {})", t0.elapsed().as_millis(), match &ytdlp { None => "still looking up", Some(Ok(_)) => "downloading", Some(Err(_)) => "failed" });
+            finish(&None, ytdlp, rx);
+            return Ok(buf);
+        }
+        if let Some(Ok(buf)) = &ytdlp {
+            if buf.progress().0 {
+                let buf = Arc::clone(buf);
+                eprintln!("{id}: yt-dlp first, {} ms", t0.elapsed().as_millis());
+                finish(&sabr, None, rx);
+                return Ok(buf);
+            }
+        }
+        let sabr_failed = sabr_state.is_none_or(|(_, failed)| failed);
+        let ytdlp_failed = match &ytdlp {
+            Some(Err(_)) => true,
+            Some(Ok(buf)) => buf.progress().1,
+            None => false,
+        };
+        if sabr_failed && ytdlp_failed {
+            return Err(match ytdlp {
+                Some(Err(e)) => e,
+                _ => "Couldn't start this song. Check your connection.".into(),
+            });
+        }
+        if std::time::Instant::now() > deadline {
+            finish(&sabr, ytdlp, rx);
+            return Err("This song took too long to start. Check your connection.".into());
+        }
+        thread::sleep(Duration::from_millis(25));
     }
 }

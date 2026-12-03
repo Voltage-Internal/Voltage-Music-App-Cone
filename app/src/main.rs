@@ -23,7 +23,7 @@ use base64::Engine;
 use library::{ArtSource, Library, Lyrics};
 use serde::Deserialize;
 use tauri::http::{Response, StatusCode};
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use voltage_shared::{FriendsList, LoginRequest, NowPlayingTrack, Profile, ProfileUpdate, RegisterRequest};
 use yt::{AlbumDetail, ArtistDetail, Catalogue, Home, Resolver, SearchResults};
 
@@ -282,6 +282,56 @@ fn enqueue(audio: State<Audio>, items: Vec<ItemIn>) -> Result<(), String> {
     Ok(())
 }
 
+/// Quits for real: the hidden resolver window would otherwise keep Voltage running.
+#[tauri::command]
+fn app_quit(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+/// Hides the window; the music keeps playing and the tray icon brings it back.
+#[tauri::command]
+fn hide_to_tray(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.hide().map_err(|e| e.to_string())
+}
+
+fn show_main(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// The tray icon: click to bring Voltage back; right-click for play/pause and quit.
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    let show = MenuItem::with_id(app, "show", "Show Voltage", true, None::<&str>)?;
+    let toggle = MenuItem::with_id(app, "toggle", "Play / Pause", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Voltage", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &toggle, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("Voltage Player")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id.as_ref() {
+            "show" => show_main(app),
+            "toggle" => app.state::<Audio>().send(AudioCmd::Toggle),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
 #[tauri::command]
 fn toggle(audio: State<Audio>) {
     audio.send(AudioCmd::Toggle);
@@ -392,7 +442,17 @@ fn main() {
         })
         .setup(|app| {
             sabr::init(app.handle());
+            build_tray(app)?;
             Ok(())
+        })
+        // Closing the main window (X, Alt+F4) asks the page whether to hide to the tray or quit.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.emit("close-requested", ());
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             default_music_dir,
@@ -437,6 +497,8 @@ fn main() {
             set_repeat,
             stop,
             playback_state,
+            app_quit,
+            hide_to_tray,
             sabr::sabr_ready,
             sabr::sabr_meta,
             sabr::sabr_chunk,

@@ -360,3 +360,5 @@ input[type="range"]:hover::-webkit-slider-runnable-track {
   display: block; width: 30px; height: 30px; border-radius: 0; background: var(--color-primary);
   -webkit-mask: url("logo-mark.png") center / contain no-repeat; mask: url("logo-mark.png") center / contain no-repeat;
 }
+
+.bg-option.plain { padding: 0 var(--space-4); }

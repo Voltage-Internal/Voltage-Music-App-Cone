@@ -778,12 +778,47 @@ function updateRow() {
   return h('div', { class: 'form-row', style: 'margin:8px 0 12px' }, btn, status);
 }
 
+// ---------------------------------------------------------------------------
+// Closing: hide to the tray (the music keeps playing) or quit. Asks unless told to remember.
+// ---------------------------------------------------------------------------
+const closeAs = (action) => invoke(action === 'tray' ? 'hide_to_tray' : 'app_quit');
+
+function onCloseRequested() {
+  const pref = load('closeAction', 'ask');
+  if (pref !== 'ask') return closeAs(pref);
+  const remember = h('input', { type: 'checkbox' });
+  const pick = (action) => {
+    if (remember.checked) save('closeAction', action);
+    closeModal();
+    closeAs(action);
+  };
+  openModal('Close Voltage?', h('div', { class: 'form' },
+    h('p', { class: 'muted', text: 'Minimise to the tray to keep the music playing, or quit Voltage.' }),
+    h('div', { class: 'form-row' },
+      h('button', { class: 'btn', type: 'button', text: 'Quit', onclick: () => pick('quit') }),
+      h('button', { class: 'btn accent', type: 'button', text: 'Minimise to tray', onclick: () => pick('tray') })),
+    h('label', { class: 'field inline' }, remember, h('span', { class: 'muted', text: "Don't ask again (you can change this in Settings)" }))));
+}
+
+function closeSettingsCard() {
+  const current = load('closeAction', 'ask');
+  const option = (value, label) => h('button', {
+    class: 'bg-option plain', 'aria-pressed': String(current === value),
+    onclick: () => { save('closeAction', value); render(); },
+  }, label);
+  return h('div', { class: 'settings-card' },
+    h('h3', { text: 'When you close Voltage' }),
+    h('p', { text: 'The close button can keep the music playing from the tray, or quit Voltage.' }),
+    h('div', { class: 'bg-options' }, option('ask', 'Ask each time'), option('tray', 'Minimise to tray'), option('quit', 'Quit')));
+}
+
 function viewSettings() {
   const input = h('input', { type: 'text', value: S.folder, spellcheck: 'false', placeholder: 'C:\\Users\\you\\Music' });
   const totalMs = S.lib.tracks.reduce((n, t) => n + t.duration_ms, 0);
   return [
     h('div', { class: 'page-title', text: 'Settings' }),
     appearanceCard(),
+    closeSettingsCard(),
     h('div', { class: 'settings-card' },
       h('h3', { text: 'Streaming' }),
       S.ytOk === false
@@ -1301,6 +1336,7 @@ function wire() {
   $('wc-min').addEventListener('click', () => appWindow?.minimize());
   $('wc-max').addEventListener('click', () => appWindow?.toggleMaximize());
   $('wc-close').addEventListener('click', () => appWindow?.close());
+  TAURI.event?.listen('close-requested', onCloseRequested);
 
   for (const p of ['bar', 'np']) {
     $(`${p}-play`).addEventListener('click', () => invoke('toggle'));

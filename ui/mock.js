@@ -171,6 +171,8 @@ Nothing here we need to say`;
       return p;
     },
     account_now_playing: () => null,
+    app_quit: () => { window.__closed = 'quit'; },
+    hide_to_tray: () => { window.__closed = 'tray'; },
     // One library per account, versioned like the real server (409 when saving from an old version).
     account_library: async () => { await wait(150); return { ...lib() }; },
     account_save_library: async ({ baseVersion, data }) => {

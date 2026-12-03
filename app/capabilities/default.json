@@ -52,6 +52,8 @@
     "allow-stop",
     "allow-playback-state",
     "allow-account-library",
-    "allow-account-save-library"
+    "allow-account-save-library",
+    "allow-app-quit",
+    "allow-hide-to-tray"
   ]
 }
