@@ -116,8 +116,8 @@ pub async fn install() -> Result<bool, String> {
 
     let path = std::env::temp_dir().join(format!("VoltagePlayer-{}-setup.exe", rel.tag_name.trim_start_matches('v')));
     std::fs::write(&path, &bytes).map_err(|e| format!("Couldn't save the installer: {e}"))?;
-    // /P: NSIS passive mode, a progress window and no questions.
-    Command::new(&path).arg("/P").spawn().map_err(|e| format!("Couldn't start the installer: {e}"))?;
+    // /P: NSIS passive mode, a progress window and no questions. /R: reopen the app when done.
+    Command::new(&path).args(["/P", "/R"]).spawn().map_err(|e| format!("Couldn't start the installer: {e}"))?;
     Ok(true)
 }
 
