@@ -75,14 +75,14 @@ jobs:
         if: runner.os != 'Windows'
         run: bash scripts/fetch-yt-dlp.sh
 
-      # Release notes: docs/releases/<tag>.md if it exists, otherwise the tagged commit's message
-      # (without trailers), then the list of which file to download.
+      # Release notes: docs/releases/<tag>.md if it exists, otherwise a generic line, then the list
+      # of which file to download. Notes stay a short summary: security fixes aren't spelled out.
       - name: Release notes
         id: notes
         shell: bash
         run: |
           f="docs/releases/${GITHUB_REF_NAME}.md"
-          if [ -f "$f" ]; then cat "$f"; else git log -1 --format=%B | grep -v -i -E '^[a-z-]+-by: '; fi > notes.md
+          if [ -f "$f" ]; then cat "$f"; else printf '## What is new\n\n- Bug fixes and improvements.\n'; fi > notes.md
           v="${GITHUB_REF_NAME#v}"
           printf '\n## Download\n\n- **Windows:** `Voltage.Player_%s_x64-setup.exe`\n- **Mac (Intel and Apple silicon):** `Voltage.Player_%s_universal.dmg`\n- **Linux:** `.deb` for Ubuntu and Debian, or `.AppImage` for other distributions\n\nIf you already have Voltage Player, it updates itself.\n' "$v" "$v" >> notes.md
           { echo 'body<<VOLTAGE_NOTES_EOF'; cat notes.md; echo 'VOLTAGE_NOTES_EOF'; } >> "$GITHUB_OUTPUT"
