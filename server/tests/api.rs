@@ -212,9 +212,13 @@ async fn login_attempts_are_limited() {
         statuses.push(r.status());
     }
     assert!(statuses.contains(&StatusCode::TOO_MANY_REQUESTS), "got {statuses:?}");
-    // Even the right password is refused while the account is locked.
+    // Even the right password is refused from the guessing address.
     let r = s.http.post(s.url("/auth/login")).json(&json!({ "username": "target", "password": "correct horse" })).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+    // The owner on another address still gets in.
+    let r = s.http.post(s.url("/auth/login")).header("x-forwarded-for", "203.0.113.9")
+        .json(&json!({ "username": "target", "password": "correct horse" })).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
 }
 
 #[tokio::test]

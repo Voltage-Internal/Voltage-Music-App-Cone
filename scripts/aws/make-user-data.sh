@@ -94,7 +94,7 @@ set -e
 t=$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
 ip=$(curl -sf -H "X-aws-ec2-metadata-token: $t" http://169.254.169.254/latest/meta-data/public-ipv4)
 host="$(echo "$ip" | tr . -).sslip.io"
-printf '%s {\n\tencode gzip\n\theader -Server\n\treverse_proxy 127.0.0.1:8787\n}\n' "$host" > /etc/caddy/Caddyfile
+printf '%s {\n\tencode gzip\n\theader -Server\n\trequest_header -CF-Connecting-IP\n\treverse_proxy 127.0.0.1:8787\n}\n' "$host" > /etc/caddy/Caddyfile
 echo "https://$host" > /etc/voltage-url
 GEN
 chmod 755 /usr/local/bin/voltage-caddyfile

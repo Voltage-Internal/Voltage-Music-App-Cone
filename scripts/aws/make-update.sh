@@ -35,6 +35,10 @@ rm -rf target
 systemctl restart voltage
 # Hide Caddy's Server header (regenerates the Caddyfile on every Caddy start).
 sed -i 's/\\tencode gzip\\n\\treverse_proxy/\\tencode gzip\\n\\theader -Server\\n\\treverse_proxy/' /usr/local/bin/voltage-caddyfile
+# Drop any CF-Connecting-IP a visitor sends: the server trusts it for rate limits, and this
+# server isn't behind Cloudflare.
+grep -q 'request_header -CF-Connecting-IP' /usr/local/bin/voltage-caddyfile || \
+  sed -i 's/[\]treverse_proxy/\\trequest_header -CF-Connecting-IP\\n\\treverse_proxy/' /usr/local/bin/voltage-caddyfile
 systemctl restart caddy
 sleep 2
 curl -sf http://127.0.0.1:8787/api/health && echo " VOLTAGE UPDATED"

@@ -183,9 +183,14 @@ async fn login(
         return Err(ApiErr::too_many());
     }
     let username = req.username.trim().to_lowercase();
-    let fail_key = format!("login-fail:{username}");
-    // Ten wrong passwords for one account locks it for 15 minutes, from any address.
-    if st.limiter.count(&fail_key, Duration::from_secs(900)) >= 10 {
+    // Ten wrong passwords pause that account for 15 minutes from that address only, so a typo or
+    // a stranger guessing can't lock the owner out. A hundred an hour from all addresses pauses
+    // the account everywhere, which stops guessing spread across many addresses.
+    let fail_key = format!("login-fail:{username}:{ip}");
+    let account_key = format!("login-fail:{username}");
+    if st.limiter.count(&fail_key, Duration::from_secs(900)) >= 10
+        || st.limiter.count(&account_key, Duration::from_secs(3600)) >= 100
+    {
         return Err(ApiErr::too_many());
     }
 
@@ -197,6 +202,7 @@ async fn login(
     };
     if req.password.len() > limits::PASSWORD_MAX || !auth::verify_password(req.password, hash).await {
         st.limiter.record(&fail_key);
+        st.limiter.record(&account_key);
         return Err(ApiErr::new(StatusCode::UNAUTHORIZED, "Wrong username or password."));
     }
     let id = id.ok_or_else(ApiErr::internal)?;
