@@ -87,7 +87,7 @@ jobs:
           printf '\n## Download\n\n- **Windows:** `Voltage.Player_%s_x64-setup.exe`\n- **Mac (Intel and Apple silicon):** `Voltage.Player_%s_universal.dmg`\n- **Linux:** `.deb` for Ubuntu and Debian, or `.AppImage` for other distributions\n\nIf you already have Voltage Player, it updates itself.\n' "$v" "$v" >> notes.md
           { echo 'body<<VOLTAGE_NOTES_EOF'; cat notes.md; echo 'VOLTAGE_NOTES_EOF'; } >> "$GITHUB_OUTPUT"
 
-      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Kept out of the source; set with `gh secret set VOLTAGE_SERVER_URL`.
