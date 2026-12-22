@@ -25,6 +25,7 @@
     "allow-account-set-server",
     "allow-yt-playlist",
     "allow-yt-radio",
+    "allow-yt-artist-established",
     "allow-sc-lookup",
     "allow-open-legal",
     "allow-synced-lyrics",

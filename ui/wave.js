@@ -4,23 +4,85 @@
 // for a few of those songs. The queue tops itself up while the wave plays.
 
 const WAVE_BATCH = 15;
-const WAVE_REFILL_AT = 2; // songs left in the queue when the next batch is fetched
+const WAVE_REFILL_AT = 5; // songs left in the queue when the next batch is fetched
 const WAVE_DISCOVERY = {
   familiar: { label: 'Familiar', hint: 'Mostly songs you know', fresh: 0.15 },
-  balanced: { label: 'Balanced', hint: 'A mix of both', fresh: 0.4 },
+  balanced: { label: 'Balanced', hint: 'Half you know, half new', fresh: 0.5 },
   fresh: { label: 'Fresh', hint: 'Mostly new to you', fresh: 0.75 },
 };
 
 // discovery is read on first use: app.js, which defines load(), runs after this file.
-const wave = { on: false, busy: false, played: new Set(), discovery: null };
+// played: every song this session, oldest first. live: the player has picked up the current queue.
+// retryAt: no refill before this time. skipped: songs in a row that never played, last at lastIndex.
+const wave = { on: false, busy: false, played: new Set(), discovery: null, live: false, retryAt: 0, skipped: 0, lastIndex: null };
+const WAVE_RETRY_MS = 15_000;
+const WAVE_MAX_SKIPPED = 8;
+const WAVE_REST = 100; // a new song can come back after this many others
 const waveDiscovery = () => (wave.discovery ||= load('waveDiscovery', 'balanced'));
+
+// Whether each artist Surge has met looks real (see artist_established in yt.rs), checked again after a month.
+const ARTIST_CHECK_MS = 30 * 86_400_000;
+const surgeArtists = () => (wave.artists ||= Object.fromEntries(Object.entries(load('surgeArtists', {})).filter(([, a]) => Date.now() - a.at < ARTIST_CHECK_MS)));
+const artistId = (t) => (t.artistRef?.startsWith('yt:') ? t.artistRef.slice(3) : null);
+
+const savedArtists = () => new Set([...likedTracks(), ...playlists().flatMap((p) => p.tracks)].map(artistId).filter(Boolean));
+
+/** Artists you banned from Surge, as [{ id, name }]. A ban beats likes and playlists. */
+const surgeBans = () => (wave.bans ||= load('surgeBans', []));
+function isBanned(t) {
+  const id = artistId(t), names = (t.artist || '').toLowerCase().split(', ');
+  return surgeBans().some((b) => (id && b.id === id) || names.includes(b.name.toLowerCase()));
+}
+function saveBans(bans) {
+  wave.bans = bans;
+  save('surgeBans', bans);
+}
+
+/** Bans the song's main artist. If they're playing or coming up in Surge, builds a new mix without them. */
+function banFromSurge(t) {
+  const name = (t.artist || '').split(', ')[0];
+  if (!name || isBanned(t)) return;
+  saveBans([...surgeBans(), { id: artistId(t), name }]);
+  toast(`Surge won't play ${name} again`);
+  const rebuild = () => (wave.busy ? setTimeout(rebuild, 300) : startWave()); // after a refill in progress
+  if (wave.on && S.queue.slice(S.pb.index ?? 0).some(isBanned)) rebuild();
+}
+
+/** The first `want` songs by artists who look real, one per artist. Artists of songs you saved are trusted. */
+async function withoutAiSongs(tracks, want) {
+  const saved = savedArtists();
+  const seen = surgeArtists();
+  const checks = new Map(); // one lookup per artist, however many songs they have
+  const ok = (t) => {
+    const id = artistId(t);
+    if (!id) return false;
+    if (saved.has(id)) return true;
+    if (seen[id]) return seen[id].ok;
+    if (!checks.has(id)) checks.set(id, invoke('yt_artist_established', { id }).then((r) => { seen[id] = { ok: r, at: Date.now() }; return r; }, () => false));
+    return checks.get(id);
+  };
+  const met = new Set();
+  tracks = tracks.filter((t) => !isBanned(t) && !met.has(artistId(t)) && met.add(artistId(t)));
+  const out = [];
+  // A few at a time, stopping once there are enough or after 24 lookups, to spare the request budget.
+  for (let i = 0; i < tracks.length && out.length < want && checks.size < 24; i += 4) {
+    const group = tracks.slice(i, i + 4);
+    const verdicts = await Promise.all(group.map(ok));
+    out.push(...group.filter((_, j) => verdicts[j]));
+  }
+  if (checks.size) save('surgeArtists', seen);
+  return out.slice(0, want);
+}
 
 /** Songs you know, each with a weight: likes count most, then recent plays, then playlists. */
 function waveFamiliar() {
   const pool = new Map();
-  const add = (t, w) => { if (t && !t.video) pool.set(t.key, { t, w: (pool.get(t.key)?.w || 0) + w }); };
+  const add = (t, w) => { if (t && !t.video && !isBanned(t)) pool.set(t.key, { t, w: (pool.get(t.key)?.w || 0) + w }); };
   likedTracks().forEach((t) => add(t, 3));
-  S.recent.filter((r) => r.song).forEach((r, i) => add(S.tracks.get(r.song.key) || register({ ...r.song }), 2.5 - i * 0.1));
+  // Only recent artists known to be real: Surge used to list its own picks here, AI songs included.
+  const saved = savedArtists();
+  const real = (t) => t.kind !== 'yt' || saved.has(artistId(t)) || surgeArtists()[artistId(t)]?.ok;
+  S.recent.filter((r) => r.song && real(r.song)).forEach((r, i) => add(S.tracks.get(r.song.key) || register({ ...r.song }), 2.5 - i * 0.1));
   playlists().forEach((p) => playlistTracks(p).forEach((t) => add(t, 1)));
   return [...pool.values()];
 }
@@ -40,30 +102,53 @@ function weightedTake(items, n) {
 
 /** New songs: YouTube Music's radio for a few familiar online songs, minus anything you know. */
 async function waveDiscover(familiar, want) {
-  const known = new Set(familiar.map((x) => x.t.key));
-  let seeds = weightedTake(familiar.filter((x) => x.t.kind === 'yt'), 3);
+  const known = new Set([...familiar.map((x) => x.t.key), ...S.recent.map((r) => r.ref)]);
+  const online = familiar.filter((x) => x.t.kind === 'yt');
+  let seeds = weightedTake(online, 3);
+  // Later in a session, one mix starts from the newest find instead, so it doesn't run out of new songs.
+  const found = [...wave.played].reverse().map((k) => S.tracks.get(k)).find((t) => t?.kind === 'yt' && !known.has(t.key));
+  if (found) seeds = [...seeds.slice(0, 2), found];
   if (!seeds.length) seeds = shuffleInPlace((S.home?.top_tracks || []).map(trackFromYt)).slice(0, 2);
   const lists = await Promise.all(seeds.map((s) => invoke('yt_radio', { id: s.id }).catch(() => [])));
+  const recent = new Set([...wave.played].slice(-WAVE_REST));
   const fresh = new Map();
   for (const t of lists.flat().map(trackFromYt)) {
-    if (!t.video && !known.has(t.key) && !wave.played.has(t.key)) fresh.set(t.key, t);
+    if (!t.video && !known.has(t.key) && !recent.has(t.key)) fresh.set(t.key, t);
   }
-  return shuffleInPlace([...fresh.values()]).slice(0, want);
+  return withoutAiSongs(shuffleInPlace([...fresh.values()]), want);
 }
 
-/** The next batch: each slot is new with the chance the discovery level sets. */
+/** The next batch: known and new songs in turn, in the proportion the discovery level sets. */
 async function waveBatch() {
-  const familiar = waveFamiliar().filter((x) => !wave.played.has(x.t.key));
-  const share = WAVE_DISCOVERY[waveDiscovery()]?.fresh ?? 0.4;
+  const all = waveFamiliar();
+  // Songs you know come round again once half of the others have had a turn.
+  const resting = Math.min(WAVE_REST, Math.floor(all.length / 2));
+  const rested = new Set(resting ? [...wave.played].filter((k) => all.some((x) => x.t.key === k)).slice(-resting) : []);
+  const familiar = all.filter((x) => !rested.has(x.t.key));
+  const share = WAVE_DISCOVERY[waveDiscovery()]?.fresh ?? 0.5;
   const known = weightedTake(familiar, WAVE_BATCH);
-  const fresh = S.ytOk === false ? [] : await waveDiscover(familiar, WAVE_BATCH);
+  const want = Math.max(Math.round(WAVE_BATCH * share), WAVE_BATCH - known.length);
+  let fresh = [];
+  // A mix full of AI songs leaves few new ones: try another set of starting songs before settling.
+  for (let round = 0; round < 2 && fresh.length < want && S.ytOk !== false; round++) {
+    const have = new Set(fresh.map(artistId));
+    fresh = [...fresh, ...(await waveDiscover(all, want)).filter((t) => !have.has(artistId(t)))].slice(0, want);
+  }
   const out = [];
+  let due = 0;
   while (out.length < WAVE_BATCH && (known.length || fresh.length)) {
-    const pickNew = fresh.length && (!known.length || Math.random() < share);
+    due += share;
+    const pickNew = fresh.length && (!known.length || due >= 0.999);
+    if (pickNew) due -= 1;
     out.push(pickNew ? fresh.shift() : known.shift());
   }
-  out.forEach((t) => wave.played.add(t.key));
+  for (const t of out) { wave.played.delete(t.key); wave.played.add(t.key); } // moves it to the end
   return out;
+}
+
+function playWave(batch) {
+  wave.live = false;
+  playTracks(batch, 0, { shuffle: false, wave: true });
 }
 
 async function startWave() {
@@ -72,9 +157,10 @@ async function startWave() {
   renderWaveState();
   try {
     wave.played = new Set();
+    wave.skipped = wave.retryAt = 0;
     const batch = await waveBatch();
     if (!batch.length) { toast('Like or play a few songs first, then Surge can start.', true); return; }
-    playTracks(batch, 0, { shuffle: false, wave: true });
+    playWave(batch);
   } catch (e) {
     toast(String(e.message || e), true);
   } finally {
@@ -83,22 +169,59 @@ async function startWave() {
   }
 }
 
-/** Called on every playback poll: tops the queue up when the wave is near its end. */
+/** The player bar's ban button, there only while Surge plays. */
+function updateBanButton() {
+  $('bar-ban').hidden = !(wave.on && S.current?.artist);
+}
+
+/** The Surge section in Settings: artists you banned, each with a way back. */
+function surgeSettingsCard() {
+  const bans = surgeBans();
+  return h('div', { class: 'settings-card' },
+    h('h3', { text: 'Surge' }),
+    h('p', { text: bans.length ? 'Artists Surge won\'t play. Click one to allow it again.' : 'To stop hearing an artist, click the ban button in the player while Surge plays.' }),
+    bans.length ? h('div', { class: 'bg-options' }, bans.map((b) => h('button', {
+      class: 'bg-option plain', title: `Allow ${b.name} again`, onclick: () => { saveBans(bans.filter((x) => x !== b)); render(); },
+    }, b.name, h('span', { html: I.close })))) : null);
+}
+
+/** The queue ran out under Surge: nothing is loaded, so there's nothing for "toggle" to resume. */
+const waveEnded = () => wave.on && wave.live && S.pb.index == null && !S.pb.loading;
+
+/** Called on every playback poll: tops the queue up near its end, and starts it again if it ran out. */
 async function waveTick(pb) {
-  if (!wave.on || wave.busy || pb.index == null || S.queue.length - pb.index - 1 > WAVE_REFILL_AT) return;
+  if (!wave.on) return;
+  if (pb.index != null) wave.live = true;
+  if (pb.playing) wave.skipped = 0;
+  else if (pb.index !== wave.lastIndex) wave.skipped++;
+  wave.lastIndex = pb.index;
+  if (wave.skipped > WAVE_MAX_SKIPPED) {
+    wave.on = false;
+    invoke('stop');
+    renderWaveState();
+    toast('Surge stopped because songs won\'t play. Check your connection.', true);
+    return;
+  }
+  const ended = waveEnded();
+  if (wave.busy || (!ended && (pb.index == null || S.queue.length - pb.index - 1 > WAVE_REFILL_AT)) || Date.now() < wave.retryAt) return;
   wave.busy = true;
+  renderWaveState();
   try {
     const batch = await waveBatch();
-    if (wave.on && batch.length) enqueue(batch, { quiet: true });
+    if (!batch.length) wave.retryAt = Date.now() + WAVE_RETRY_MS;
+    else if (!wave.on) return;
+    else if (waveEnded()) playWave(batch); // also when it ran out while the batch was loading
+    else enqueue(batch, { quiet: true });
   } catch {
-    // Try again on a later poll.
+    wave.retryAt = Date.now() + WAVE_RETRY_MS;
   } finally {
     wave.busy = false;
+    renderWaveState();
   }
 }
 
 function waveToggle() {
-  if (wave.on) invoke('toggle');
+  if (wave.on && !waveEnded()) invoke('toggle');
   else startWave();
 }
 
@@ -132,10 +255,11 @@ function waveHero() {
 }
 
 function renderWaveState() {
+  updateBanButton();
   const b = $('wave-play');
   if (!b) return;
   const playing = wave.on && S.pb.playing;
-  const state = wave.busy && !wave.on ? 'busy' : playing ? 'pause' : 'play';
+  const state = wave.busy && (!wave.on || waveEnded()) ? 'busy' : playing ? 'pause' : 'play';
   if (b.dataset.state === state) return;
   b.dataset.state = state;
   b.disabled = state === 'busy';

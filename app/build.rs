@@ -17,6 +17,7 @@ fn main() {
             "account_set_server",
             "yt_playlist",
             "yt_radio",
+            "yt_artist_established",
             "sc_lookup",
             "open_legal",
             "synced_lyrics",

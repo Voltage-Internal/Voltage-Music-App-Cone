@@ -49,6 +49,7 @@ const I = {
   volLow: svg('<path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>', 18),
   mute: svg('<path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="m16 9 6 6M22 9l-6 6"/>', 18),
   chevronDown: svg('<path d="m6 9 6 6 6-6"/>', 20),
+  ban: svg('<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>', 18),
   close: svg('<path d="M6 6l12 12M18 6 6 18"/>', 18),
   grid: svg('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>', 17),
   list: svg('<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>', 17),
@@ -818,6 +819,7 @@ function viewSettings() {
     h('div', { class: 'page-title', text: 'Settings' }),
     appearanceCard(),
     closeSettingsCard(),
+    surgeSettingsCard(),
     h('div', { class: 'settings-card' },
       h('h3', { text: 'Streaming' }),
       S.ytOk === false
@@ -897,7 +899,7 @@ function playTracks(list, start = 0, { shuffle = S.shuffle, fromAlbum = false, a
   wave.on = fromWave;
   renderWaveState();
   invoke('play_queue', { items: order.map((t) => ({ kind: t.kind, id: t.id })), start: i }).catch((e) => toast(String(e), true));
-  noteRecent(order[i], { fromAlbum });
+  if (!fromWave) noteRecent(order[i], { fromAlbum }); // Surge's picks aren't yours
 }
 
 async function playAlbumRef(ref) {
@@ -1072,6 +1074,13 @@ async function poll() {
   if (S.queueOpen && key !== S.queueKey) renderQueue();
 }
 
+/** Play or pause. After the queue has ended nothing is loaded to resume, so it starts again. */
+function togglePlay() {
+  if (sc.on || S.pb.index != null || S.pb.loading || !S.queue.length) invoke('toggle');
+  else if (wave.on) waveToggle();
+  else playTracks(S.queue, 0, { shuffle: false });
+}
+
 function pseudoTrack(key) {
   const name = key.startsWith('yt:') ? 'Online song' : key.split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
   return { key, kind: key.startsWith('yt:') ? 'yt' : 'local', id: key.replace(/^yt:/, ''), title: name, artist: '', cover: null, seed: key, duration_ms: 0 };
@@ -1158,6 +1167,7 @@ function updateNowPlaying() {
   $('np-bg').style.backgroundImage = t?.cover ? `url("${t.cover.replace(/"/g, '%22')}")` : (t ? placeholderBg(t.seed) : '');
   document.title = t ? `${t.title} · ${t.artist} · Voltage` : 'Voltage Player';
   updateLikeButtons();
+  updateBanButton();
 }
 
 function openNowPlaying(open = !S.npOpen) {
@@ -1199,24 +1209,6 @@ async function loadLyrics(t) {
   renderLyrics();
 }
 
-/** Parses LRC: `[mm:ss.xx]text`, several stamps per line allowed, optional `[offset:ms]`. */
-function parseLrc(text) {
-  let offset = 0;
-  const out = [];
-  for (const raw of text.split(/\r?\n/)) {
-    const off = raw.match(/^\s*\[offset:\s*([+-]?\d+)\s*\]/i);
-    if (off) { offset = Number(off[1]); continue; }
-    const stamps = [...raw.matchAll(/\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g)];
-    if (!stamps.length) continue;
-    const words = raw.replace(/\[[^\]]*\]/g, '').trim();
-    for (const m of stamps) {
-      const frac = m[3] ? Number(m[3].padEnd(3, '0')) : 0;
-      out.push({ t: (Number(m[1]) * 60 + Number(m[2])) * 1000 + frac - offset, text: words });
-    }
-  }
-  return out.sort((a, b) => a.t - b.t);
-}
-
 function renderLyrics() {
   const box = $('np-lyrics');
   box.className = 'np-lyrics';
@@ -1234,7 +1226,8 @@ function renderLyrics() {
   }
   box.classList.add(L.synced ? 'synced' : 'plain');
   box.replaceChildren(...L.lines.map((line) => L.synced
-    ? h('button', { class: 'lyric', text: line.text || '♪', onclick: () => { invoke('seek', { ms: Math.max(0, Math.round(line.t)) }); S.pb.position_ms = line.t; S.pbAt = performance.now(); } })
+    ? h('button', { class: `lyric${/[\u0590-\u08ff]/.test(line.text) ? ' rtl' : ''}`, dir: 'auto', 'aria-label': line.text || 'Instrumental', onclick: () => { invoke('seek', { ms: Math.max(0, Math.round(line.t)) }); S.pb.position_ms = line.t; S.pbAt = performance.now(); } },
+      ...(line.syllables.length ? line.syllables.map((s) => h('span', { class: 'syl', text: s.text, style: `--dur:${Math.round(s.end - s.t)}ms` })) : ['♪']))
     : h('div', { class: 'lyric', text: line.text || '\u00a0' })));
   box.scrollTop = 0;
 }
@@ -1245,6 +1238,10 @@ function updateLyric(pos) {
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
     if (lines[mid].t <= pos + 150) { idx = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  if (idx >= 0) {
+    const spans = $('np-lyrics').children[idx].children;
+    lines[idx].syllables.forEach((s, i) => spans[i].classList.toggle('sung', s.t <= pos));
   }
   if (idx === S.activeLyric) return;
   S.activeLyric = idx;
@@ -1307,6 +1304,7 @@ function trackMenu(t, x, y) {
     { label: liked ? 'Remove from Liked Songs' : 'Add to Liked Songs', icon: liked ? I.heartFill : I.heart, run: () => toggleLike(t) },
     t.albumRef ? { label: 'Go to album', icon: I.album, run: () => go('album', t.albumRef) } : null,
     { label: 'Go to artist', icon: I.user, run: () => goArtistOf(t) },
+    t.artist && !isBanned(t) ? { label: 'Never play this artist in Surge', icon: I.ban, run: () => banFromSurge(t) } : null,
     ...playlists().map((p) => ({ label: `Add to ${p.name}`, icon: I.plus, run: () => addToPlaylist(p, t) })),
     S.view.name === 'playlist' && playlists().some((p) => p.id === S.view.arg)
       ? { label: 'Remove from this playlist', icon: I.close, run: () => removeFromPlaylist(playlists().find((p) => p.id === S.view.arg), t) } : null,
@@ -1327,6 +1325,8 @@ function wire() {
   $('side-import').innerHTML = I.plus;
   $('side-import').addEventListener('click', openNewPlaylist);
   icon('wc-min', I.wcMin); icon('wc-max', I.wcMax); icon('wc-close', I.wcClose);
+  icon('bar-ban', I.ban);
+  $('bar-ban').addEventListener('click', () => S.current && banFromSurge(S.current));
   icon('bar-prev', I.prev); icon('bar-next', I.next); icon('bar-play', I.play);
   icon('bar-shuffle', I.shuffle); icon('bar-repeat', I.repeat); icon('bar-queue', I.queue); icon('bar-np', I.expand);
   icon('np-close', I.chevronDown); icon('np-prev', I.prev); icon('np-next', I.next); icon('np-play', I.playBig);
@@ -1339,7 +1339,7 @@ function wire() {
   TAURI.event?.listen('close-requested', onCloseRequested);
 
   for (const p of ['bar', 'np']) {
-    $(`${p}-play`).addEventListener('click', () => invoke('toggle'));
+    $(`${p}-play`).addEventListener('click', togglePlay);
     $(`${p}-next`).addEventListener('click', () => invoke('next'));
     $(`${p}-prev`).addEventListener('click', () => invoke('prev'));
     $(`${p}-shuffle`).addEventListener('click', toggleShuffle);
@@ -1369,7 +1369,7 @@ function wire() {
       if (S.queueOpen) return toggleQueue(false);
     }
     if (typing) return;
-    if (e.code === 'Space') { e.preventDefault(); invoke('toggle'); }
+    if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
     else if (e.key === 'ArrowRight' && !e.altKey) { e.preventDefault(); seekBy(5000); }
     else if (e.key === 'ArrowLeft' && !e.altKey) { e.preventDefault(); seekBy(-5000); }
     else if (e.key === 'ArrowLeft' && e.altKey) back();

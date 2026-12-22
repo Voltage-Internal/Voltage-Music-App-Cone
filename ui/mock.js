@@ -140,7 +140,12 @@ Nothing here we need to say`;
     default_music_dir: () => 'C:\\Users\\you\\Music',
     scan_library: async () => { await wait(300); return local; },
     lyrics: () => null,
-    synced_lyrics: () => null,
+    // Two lines timed by word, the rest by line, as real songs come in both kinds.
+    synced_lyrics: ({ title }) => (title !== 'Family Matters' ? null : lrcText.split('\n').filter(Boolean).map((l, i) => {
+      const at = (s) => `00:${s.toFixed(2).padStart(5, '0')}`;
+      const t = 1 + i * 3;
+      return `[${at(t)}]${i < 2 ? `${l.split(' ').map((w, j) => `<${at(t + j * 0.5)}>${w} `).join('')}<${at(t + 2.6)}>` : l}`;
+    }).join('\n')),
     yt_status: () => null,
     yt_prefetch: () => null,
     app_version: () => 'preview',
@@ -213,6 +218,7 @@ Nothing here we need to say`;
       if (!/soundcloud\.com\/./.test(url)) throw new Error("That isn't a SoundCloud link.");
       return { url, title: 'Flickermood', artist: 'Forss', cover: null, set: url.includes('/sets/') };
     },
+    yt_artist_established: async () => true,
     yt_radio: async ({ id }) => {
       await wait(400);
       const all = yt.tracks.filter((t) => !t.video);

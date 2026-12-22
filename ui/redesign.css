@@ -346,6 +346,16 @@ input[type="range"]:hover::-webkit-slider-runnable-track {
 .np .play-btn.big svg { width: 20px; height: 20px; }
 .np-close { border-radius: var(--radius-full); }
 .lyric { font-size: 24px; font-weight: 600; letter-spacing: -0.01em; }
+/* The line being sung fills in syllable by syllable, each over its own length (--dur). */
+.lyric.active { color: rgba(255, 255, 255, 0.45); transform: none; }
+.lyric.active:not(:has(.syl)) { color: #fff; }
+.lyric.active .syl {
+  color: transparent; -webkit-background-clip: text; background-clip: text;
+  background-image: linear-gradient(90deg, #fff 48%, rgba(255, 255, 255, 0.45) 52%); background-size: 210% 100%; background-position: 100% 0;
+}
+.lyric.active .syl.sung { background-position: 0 0; transition: background-position var(--dur) linear; }
+.lyric.active.rtl .syl { background-image: linear-gradient(270deg, #fff 48%, rgba(255, 255, 255, 0.45) 52%); background-position: 0 0; }
+.lyric.active.rtl .syl.sung { background-position: 100% 0; }
 .np-lyrics.plain .lyric { font-size: 16px; font-weight: 400; letter-spacing: 0; }
 
 /* ---------- Motion ---------- */

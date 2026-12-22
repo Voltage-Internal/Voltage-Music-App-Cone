@@ -10,6 +10,9 @@ listening to. The design and the reasons behind it are in [ARCHITECTURE.md](ARCH
 |---|---|
 | Streaming from YouTube Music: search, albums, artists, charts, lyrics | built |
 | Your own files: folder scan, tags, cover art, synced `.lrc` lyrics | built |
+| Surge: an endless mix of songs you know and new ones, leaving out likely AI artists | built |
+| Lyrics that follow the singer syllable by syllable | built |
+| SoundCloud links, through its official player | built |
 | Player: queue, shuffle, repeat, likes, recent albums | built |
 | Windows installer, with yt-dlp bundled and kept updated | built |
 | Accounts: sign-up with email, profiles with avatars and banners, friends, now playing | built |

@@ -119,6 +119,12 @@ async fn yt_radio(cat: State<'_, Arc<Catalogue>>, id: String) -> Result<Vec<yt::
     cat.radio(&id).await
 }
 
+/// Whether an artist looks like a real one, so Surge can leave out mass-produced AI songs.
+#[tauri::command]
+async fn yt_artist_established(cat: State<'_, Arc<Catalogue>>, id: String) -> Result<bool, String> {
+    cat.artist_established(&id).await
+}
+
 /// Opens the Terms of Service or Privacy Policy in the default browser. Only these two fixed
 /// pages can be opened, so the page can't use this to launch anything else.
 #[tauri::command]
@@ -474,6 +480,7 @@ fn main() {
             account_set_server,
             yt_playlist,
             yt_radio,
+            yt_artist_established,
             sc_lookup,
             open_legal,
             synced_lyrics,

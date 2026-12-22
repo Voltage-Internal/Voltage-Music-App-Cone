@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-yt-artist-established"
+description = "Enables the yt_artist_established command without any pre-configured scope."
+commands.allow = ["yt_artist_established"]
+
+[[permission]]
+identifier = "deny-yt-artist-established"
+description = "Denies the yt_artist_established command without any pre-configured scope."
+commands.deny = ["yt_artist_established"]
