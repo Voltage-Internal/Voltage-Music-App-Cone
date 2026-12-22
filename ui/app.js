@@ -17,7 +17,7 @@ const artUrl = (albumId) => TAURI.core.convertFileSrc(albumId, 'voltage');
 // Icons (trusted, static markup)
 // ---------------------------------------------------------------------------
 const svg = (body, size = 20, fill = false) =>
-  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill ? 'currentColor' : 'none'}" stroke="${fill ? 'none' : 'currentColor'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill ? 'currentColor' : 'none'}" stroke="${fill ? 'none' : 'currentColor'}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const playPath = '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/>';
 const pausePath = '<rect x="6" y="4" width="4.5" height="16" rx="1.2"/><rect x="13.5" y="4" width="4.5" height="16" rx="1.2"/>';
 const heartPath = '<path d="M12 20.5s-7.5-4.6-9.6-9C.9 8 3 4 6.9 4c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3C21 4 23.1 8 21.6 11.5c-2.1 4.4-9.6 9-9.6 9z"/>';
@@ -27,10 +27,10 @@ const I = {
   search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
   searchSm: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', 16),
   library: svg('<rect x="3" y="4" width="4" height="16" rx="1"/><rect x="9.5" y="4" width="4" height="16" rx="1"/><path d="m15 5.2 3.8-1 3 15-3.8 1z"/>'),
-  settings: svg('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'),
+  settings: svg('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>'),
   play: svg(playPath, 18, true),
   playBig: svg(playPath, 26, true),
-  playSm: svg(playPath, 14, true),
+  playSm: svg(playPath, 16, true),
   pause: svg(pausePath, 18, true),
   pauseBig: svg(pausePath, 26, true),
   spin: '<span class="spinner" aria-hidden="true"></span>',
@@ -41,7 +41,7 @@ const I = {
   repeat: svg('<path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>', 18),
   repeatOne: svg('<path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/><path d="M11 10h1v4" stroke-width="1.8"/>', 18),
   queue: svg('<path d="M3 6h13M3 12h13M3 18h8"/><path d="M16 15v6l5-3z" fill="currentColor"/>', 18),
-  expand: svg('<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>', 17),
+  expand: svg('<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>', 18),
   heart: svg(heartPath, 18),
   heartFill: svg(heartPath, 18, true),
   heartBig: svg(heartPath, 64, true),
@@ -52,16 +52,16 @@ const I = {
   close: svg('<path d="M6 6l12 12M18 6 6 18"/>', 18),
   grid: svg('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>', 17),
   list: svg('<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>', 17),
-  plus: svg('<path d="M12 5v14M5 12h14"/>', 17),
+  plus: svg('<path d="M12 5v14M5 12h14"/>', 18),
   more: svg('<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>', 18, true),
   note: svg('<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>', 48),
   album: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>', 16),
   user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', 16),
   users: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>'),
-  musicSm: svg('<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>', 13),
+  musicSm: svg('<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>', 16),
   warn: svg('<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>', 18),
   wcMin: svg('<path d="M6 12h12"/>', 14),
-  wcMax: svg('<rect x="6" y="6" width="12" height="12" rx="2"/>', 13),
+  wcMax: svg('<rect x="6" y="6" width="12" height="12" rx="2"/>', 14),
   wcClose: svg('<path d="M7 7l10 10M17 7 7 17"/>', 14),
 };
 
@@ -147,7 +147,8 @@ function splitRef(ref) {
 let toastTimer;
 function toast(msg, error = false) {
   const el = $('toast');
-  el.textContent = msg;
+  // One sentence reads as a label, so it drops its full stop; two or more keep them.
+  el.textContent = msg.replace(/^([^.]*)\.$/, '$1');
   el.classList.toggle('error', error);
   el.hidden = false;
   clearTimeout(toastTimer);
@@ -391,8 +392,8 @@ function asyncView(cacheKey, loader, build) {
 
 const loadingBlock = (text = 'Loading…') => h('div', { class: 'loading-block' }, h('span', { html: I.spinBig }), h('div', { text }));
 const errorBlock = (msg, retry) => h('div', { class: 'empty' },
-  h('h2', { text: 'Something went wrong' }), h('div', { text: msg }),
-  retry ? h('button', { class: 'btn accent', style: 'margin-top:18px', onclick: retry }, 'Try again') : null);
+  h('h2', { text: 'Couldn\'t load this' }), h('div', { text: msg }),
+  retry ? h('button', { class: 'btn accent', style: 'margin-top:16px', onclick: retry }, 'Try again') : null);
 
 // ---------------------------------------------------------------------------
 // Shared building blocks
@@ -435,6 +436,10 @@ function goArtistOf(t) {
 function trackList(tracks, opts = {}) {
   const { cover = true, album = false, artist = true, numbering = 'index', cols = false } = opts;
   const wrap = h('div', { class: `tracks${album ? ' with-album' : ''}${cols ? ' cols' : ''}` });
+  if (!cols && tracks.length) {
+    wrap.append(h('div', { class: 'track-head', 'aria-hidden': 'true' },
+      h('span', { text: '#' }), h('span', { text: 'Title' }), album ? h('span', { text: 'Album' }) : null, h('span'), h('span', { text: 'Time' }), h('span')));
+  }
   tracks.forEach((t, i) => {
     const liked = S.liked.has(t.key);
     const num = numbering === 'trackno' ? (t.track_no ?? i + 1) : i + 1;
@@ -515,14 +520,8 @@ function playActions(tracks, { addToQueue = true } = {}) {
     addToQueue ? h('button', { class: 'btn', onclick: () => enqueue(tracks) }, h('span', { html: I.plus }), 'Add to queue') : null);
 }
 
-/** A heading whose last word carries the accent: "Top songs" reads Top + songs. */
-function twoTone(text) {
-  const i = text.lastIndexOf(' ');
-  return i < 0 ? [h('span', { text })] : [h('span', { text: text.slice(0, i + 1) }), h('span', { class: 'hl', text: text.slice(i + 1) })];
-}
-
 function section(title, content, more) {
-  return [h('div', { class: 'section-title' }, h('h2', null, ...twoTone(title)), more ? h('button', { class: 'more', text: more.label, onclick: more.run }) : null), content];
+  return [h('div', { class: 'section-title' }, h('h2', { text: title }), more ? h('button', { class: 'more', text: more.label, onclick: more.run }) : null), content];
 }
 
 function banner(msg) {
@@ -544,11 +543,11 @@ setInterval(() => { const el = $('home-greeting'); if (el) el.textContent = gree
 
 function viewHome() {
   const top = S.home ? S.home.top_tracks.map(trackFromYt) : [];
-  const out = [waveHero()];
+  const out = [h('h1', { class: 'page-title', id: 'home-greeting', text: greeting() }), waveHero()];
   if (S.ytOk === false) out.push(banner(S.ytMsg));
 
-  const recent = S.recent.slice(0, 10);
-  if (recent.length) out.push(...section('Jump back in', h('div', { class: 'row-scroll' }, recent.map(recentCard))));
+  const recent = S.recent.slice(0, 8);
+  if (recent.length) out.push(...section('Jump back in', h('div', { class: 'tiles' }, recent.map(recentCard))));
 
   if (S.home) {
     const trending = S.home.trending.map(trackFromYt);
@@ -591,7 +590,7 @@ function fillSearch() {
   const box = $('search-results');
   if (!box || S.view.name !== 'search') return;
   const q = S.search.q.trim();
-  if (!q) { box.replaceChildren(h('div', { class: 'empty', text: 'Search the whole YouTube Music catalogue, or paste a SoundCloud link to play it.' })); return; }
+  if (!q) { box.replaceChildren(h('div', { class: 'empty', text: 'Search the whole YouTube Music catalogue, or paste a SoundCloud link to play it' })); return; }
 
   const out = [];
   const ql = q.toLowerCase();
@@ -611,7 +610,7 @@ function fillSearch() {
     out.push(errorBlock(S.search.error, () => runSearch(S.search.q)));
   }
   if (localSongs.length) out.push(...section('In your files', trackList(localSongs, { album: true })));
-  if (!out.length) out.push(h('div', { class: 'empty', text: `Nothing found for “${q}”.` }));
+  if (!out.length) out.push(h('div', { class: 'empty', text: `Nothing found for “${q}”` }));
   box.replaceChildren(...out);
   highlightRows();
 }
@@ -634,21 +633,21 @@ function viewLibrary() {
     let content;
     if (f === 'songs') {
       const list = S.lib.tracks.filter((t) => !q || matches(t.title, t.artist, t.album)).map((t) => localTrack(t.id)).filter(Boolean);
-      content = list.length ? trackList(list, { album: true }) : h('div', { class: 'empty', text: hasFiles ? 'No songs match.' : 'No music files yet.' });
+      content = list.length ? trackList(list, { album: true }) : h('div', { class: 'empty', text: hasFiles ? 'No songs match' : 'No music files yet' });
     } else if (f === 'artists') {
       const list = S.localArtistList.filter((a) => a.albumIds.length && (!q || matches(a.name)));
-      content = list.length ? h('div', { class: 'grid' }, list.map((a) => artistCard(artistFromLocal(a)))) : h('div', { class: 'empty', text: hasFiles ? 'No artists match.' : 'No music files yet.' });
+      content = list.length ? h('div', { class: 'grid' }, list.map((a) => artistCard(artistFromLocal(a)))) : h('div', { class: 'empty', text: hasFiles ? 'No artists match' : 'No music files yet' });
     } else {
       const albums = S.lib.albums.filter((a) => !q || matches(a.title, a.artist)).map(albumFromLocal);
       const showLiked = (f === 'all' || f === 'playlists') && (!q || 'liked songs'.includes(q));
       const lists = f === 'albums' ? [] : playlists().filter((p) => !q || matches(p.name));
       const shownAlbums = f === 'playlists' ? [] : albums;
       content = h('div', { class: 'grid' }, [showLiked ? likedCard() : null, ...lists.map(playlistCard), ...shownAlbums.map(albumCard)]);
-      if (!shownAlbums.length && !lists.length && !showLiked) content = h('div', { class: 'empty', text: 'Nothing matches.' });
+      if (!shownAlbums.length && !lists.length && !showLiked) content = h('div', { class: 'empty', text: 'Nothing matches' });
     }
     body.replaceChildren(content);
     if (!hasFiles && f !== 'songs') {
-      body.append(h('div', { class: 'hint' }, 'Want your own music files here too? ', h('button', { class: 'link accent-link', text: 'Add a music folder', onclick: () => go('settings') }), '.'));
+      body.append(h('div', { class: 'hint' }, 'Want your own music files here too? ', h('button', { class: 'link accent-link', text: 'Add a music folder', onclick: () => go('settings') })));
     }
     highlightRows();
   };
@@ -708,7 +707,7 @@ function viewArtist() {
   const { kind, id } = splitRef(ref);
   if (kind === 'local') {
     const ar = S.localArtists.get(id);
-    if (!ar) return h('div', { class: 'empty', text: 'Artist not found.' });
+    if (!ar) return h('div', { class: 'empty', text: 'Artist not found' });
     const tracks = localTracksOf(ar.trackIds.length ? ar.trackIds : ar.albumIds.flatMap((x) => S.localAlbums.get(x)?.track_ids ?? []));
     const albums = ar.albumIds.map((x) => S.localAlbums.get(x)).filter(Boolean).map(albumFromLocal);
     const a = artistFromLocal(ar);
@@ -750,13 +749,13 @@ function viewLiked() {
     detailHead({ cover: likedCover(), kicker: 'Playlist', title: 'Liked Songs', pills: [{ text: plural(list.length, 'song') }] }),
     list.length ? playActions(list) : null,
     list.length ? trackList(list, { album: true })
-      : h('div', { class: 'empty' }, h('h2', { text: 'No liked songs yet' }), h('div', { text: 'Click the heart on any song to save it here.' })),
+      : h('div', { class: 'empty' }, h('h2', { text: 'No liked songs yet' }), h('div', { text: 'Click the heart on any song to save it here' })),
   ];
 }
 
 function updateRow() {
   const u = S.update;
-  const status = h('span', { class: 'field-hint', text: u ? `Version ${u.version} is out.` : 'Up to date.' });
+  const status = h('span', { class: 'field-hint', text: u ? `Version ${u.version} is out` : 'Up to date' });
   const btn = h('button', { class: `btn${u ? ' accent' : ''}`, text: u ? (u.installs_itself ? 'Update now' : 'Download update') : 'Check for updates' });
   btn.addEventListener('click', async () => {
     btn.disabled = true;
@@ -775,7 +774,7 @@ function updateRow() {
     }
     btn.disabled = false;
   });
-  return h('div', { class: 'form-row', style: 'margin:8px 0 12px' }, btn, status);
+  return h('div', { class: 'form-row', style: 'margin:8px 0 12px;justify-content:flex-start' }, btn, status);
 }
 
 // ---------------------------------------------------------------------------
@@ -808,7 +807,7 @@ function closeSettingsCard() {
   }, label);
   return h('div', { class: 'settings-card' },
     h('h3', { text: 'When you close Voltage' }),
-    h('p', { text: 'The close button can keep the music playing from the tray, or quit Voltage.' }),
+    h('p', { text: 'Keep the music playing from the tray, or quit' }),
     h('div', { class: 'bg-options' }, option('ask', 'Ask each time'), option('tray', 'Minimise to tray'), option('quit', 'Quit')));
 }
 
@@ -826,7 +825,7 @@ function viewSettings() {
         : h('p', { text: S.ytOk ? 'Connected to YouTube Music. Voltage streams each song to this PC and spaces out its requests so YouTube doesn\'t rate-limit you.' : 'Checking…' })),
     h('div', { class: 'settings-card' },
       h('h3', { text: 'Your music files' }),
-      h('p', { text: 'Voltage can also play the music files in a folder on this PC. You can skip this.' }),
+      h('p', { text: 'Optional. Voltage can also play music files from a folder on this PC.' }),
       h('form', { class: 'folder-form', onsubmit: (e) => { e.preventDefault(); scan(input.value); } },
         input, h('button', { class: 'btn accent', type: 'submit', disabled: S.scanning }, S.scanning ? 'Scanning…' : 'Scan')),
       S.lib.tracks.length ? h('div', { class: 'stats', style: 'margin-top:16px' },
@@ -835,7 +834,7 @@ function viewSettings() {
         h('div', null, h('b', { text: fmtLong(totalMs) }), 'of music')) : null),
     h('div', { class: 'settings-card' },
       h('h3', { text: 'Lyrics' }),
-      h('p', { text: 'Online songs show lyrics from YouTube Music when it has them. For your own files, put an .lrc file with the same name next to the song for synced lyrics.' })),
+      h('p', { text: 'Voltage looks for synced lyrics on LRCLIB, then plain lyrics on YouTube Music. For your own files, you can also put an .lrc file with the same name next to the song.' })),
     S.account ? accountSettingsCard() : null,
     h('div', { class: 'settings-card' },
       h('h3', { text: `Voltage Player ${S.version || ''}`.trim() }),
@@ -963,6 +962,7 @@ function toggleLike(t) {
   save('likedTracks', [...S.liked.values()]);
   const on = S.liked.has(t.key);
   noteLiked(t.key, on);
+  renderSidebar(); // its Liked Songs count
   libraryChanged();
   for (const row of document.querySelectorAll('.track[data-key]')) {
     if (row.dataset.key !== t.key) continue;
@@ -1228,8 +1228,8 @@ function renderLyrics() {
     box.replaceChildren(h('div', { class: 'lyrics-empty' },
       h('strong', { text: 'No lyrics' }),
       S.current.kind === 'local'
-        ? 'Drop a .lrc file with the same name next to this song and Voltage will show synced lyrics.'
-        : 'YouTube Music doesn\'t have lyrics for this song.'));
+        ? 'Put an .lrc file with the same name next to this song to add lyrics'
+        : 'LRCLIB and YouTube Music don\'t have lyrics for this song'));
     return;
   }
   box.classList.add(L.synced ? 'synced' : 'plain');
@@ -1277,7 +1277,7 @@ function renderQueue() {
     out.push(h('div', { class: 'queue-label', text: `Next up · ${upcoming.length}` }));
     upcoming.slice(0, 200).forEach((t, i) => out.push(row(t, idx + 1 + i, '')));
   }
-  if (!out.length) out.push(h('div', { class: 'empty', text: 'The queue is empty.' }));
+  if (!out.length) out.push(h('div', { class: 'empty', text: 'The queue is empty' }));
   list.replaceChildren(...out);
 }
 

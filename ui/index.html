@@ -22,18 +22,17 @@
   </header>
 
   <nav class="rail" aria-label="Main">
-    <span class="rail-logo" role="img" aria-label="Voltage" data-tauri-drag-region></span>
+    <div class="rail-brand" data-tauri-drag-region><span class="rail-logo" role="img" aria-label="Voltage"></span><span class="rail-word" aria-hidden="true">Voltage</span></div>
     <div class="rail-nav">
-      <button class="rail-btn" data-view="home" title="Home" aria-label="Home"></button>
-      <button class="rail-btn" data-view="search" title="Search" aria-label="Search"></button>
-      <button class="rail-btn" data-view="library" title="Library" aria-label="Library"></button>
-      <button class="rail-btn" data-view="friends" title="Friends" aria-label="Friends"><span class="rail-dot" id="rail-friends-dot" hidden></span></button>
+      <button class="rail-btn" data-view="home" title="Home"><span class="rail-label">Home</span></button>
+      <button class="rail-btn" data-view="search" title="Search"><span class="rail-label">Search</span></button>
+      <button class="rail-btn" data-view="library" title="Library"><span class="rail-label">Library</span></button>
+      <button class="rail-btn" data-view="friends" title="Friends"><span class="rail-label">Friends</span><span class="rail-dot" id="rail-friends-dot" hidden></span></button>
     </div>
-    <div class="rail-sep"></div>
+    <div class="rail-head"><h2 class="rail-label">Playlists</h2><button class="icon-btn" id="side-import" title="New playlist" aria-label="New playlist"></button></div>
     <div class="rail-playlists" id="side-playlists"></div>
-    <button class="rail-add" id="side-import" title="New playlist" aria-label="New playlist"></button>
     <div class="rail-bottom">
-      <button class="rail-btn" data-view="settings" title="Settings" aria-label="Settings"></button>
+      <button class="rail-btn" data-view="settings" title="Settings"><span class="rail-label">Settings</span></button>
       <button class="rail-btn rail-account" id="rail-account" title="Sign in" aria-label="Sign in"></button>
     </div>
   </nav>

@@ -21,15 +21,34 @@ function renderSidebar() {
   const box = $('side-playlists');
   if (!box) return;
   const v = S.view || {};
-  const item = (active, art, label, onclick) =>
-    h('button', { class: `rail-tile${active ? ' active' : ''}`, onclick, title: label, 'aria-label': label }, art);
-  const rows = [item(v.name === 'liked', likedCover(), 'Liked Songs', () => go('liked'))];
-  for (const p of playlists()) rows.push(item(v.name === 'playlist' && v.arg === p.id, playlistCover(p), p.name, () => go('playlist', p.id)));
+  const item = (active, art, label, n, onclick) =>
+    h('button', { class: `rail-tile${active ? ' active' : ''}`, onclick, title: label, 'aria-label': label }, art,
+      h('span', { class: 'rail-label' }, h('span', { class: 'rail-name', text: label }), h('span', { class: 'rail-count', title: plural(n, 'song'), text: n })));
+  const rows = [item(v.name === 'liked', likedCover(), 'Liked Songs', S.liked.size, () => go('liked'))];
+  for (const p of playlists()) rows.push(item(v.name === 'playlist' && v.arg === p.id, playlistCover(p), p.name, p.tracks.length, () => go('playlist', p.id)));
   box.replaceChildren(...rows);
 }
 
 const playlistTracks = (p) => p.tracks.map((t) => S.tracks.get(t.key) || register({ ...t }));
-const playlistCover = (p) => coverEl(p.cover || p.tracks.find((t) => t.cover)?.cover, p.id);
+
+/** A playlist's cover: the imported one, or four of its songs' covers, or one when it has fewer than four. */
+function playlistCover(p) {
+  if (!p.cover) return songsCover(p);
+  const el = coverEl(p.cover, p.id);
+  // YouTube's playlist image links can stop working; the songs' covers take over.
+  el.querySelector('img').addEventListener('error', () => el.replaceWith(songsCover(p)));
+  return el;
+}
+
+function songsCover(p) {
+  const urls = [...new Set(p.tracks.map((t) => t.cover).filter(Boolean))];
+  if (urls.length < 4) return coverEl(urls[0], p.id);
+  return h('div', { class: 'cover mosaic' }, urls.slice(0, 4).map((u) => {
+    const tile = coverEl(u, u);
+    tile.classList.remove('cover'); // sized by the grid, not by the rules for a whole cover
+    return tile;
+  }));
+}
 
 function playlistCard(p) {
   return cardWrap({
@@ -43,7 +62,7 @@ function playlistCard(p) {
 
 function viewPlaylist() {
   const p = playlists().find((x) => x.id === S.view.arg);
-  if (!p) return h('div', { class: 'empty', text: 'This playlist was deleted.' });
+  if (!p) return h('div', { class: 'empty', text: 'This playlist was deleted' });
   const list = playlistTracks(p);
   const remove = h('button', { class: 'btn', text: 'Delete playlist' });
   remove.addEventListener('click', () => {
@@ -63,7 +82,7 @@ function viewPlaylist() {
   return [
     detailHead({ cover: playlistCover(p), kicker: 'Playlist', title: p.name, sub, pills: [{ text: plural(list.length, 'song') }] }),
     h('div', { class: 'actions-row' }, list.length ? playActions(list) : null, remove),
-    list.length ? trackList(list, { album: true }) : h('div', { class: 'empty', text: 'No songs in this playlist.' }),
+    list.length ? trackList(list, { album: true }) : h('div', { class: 'empty', text: 'No songs in this playlist' }),
     p.missing?.length ? h('details', { class: 'missing' }, h('summary', { text: 'Songs not found' }), h('ul', null, p.missing.map((m) => h('li', { text: m })))) : null,
   ];
 }

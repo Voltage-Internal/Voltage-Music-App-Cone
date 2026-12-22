@@ -102,49 +102,33 @@ function waveToggle() {
   else startWave();
 }
 
-function openWaveSettings() {
-  let pick = waveDiscovery();
-  const opts = Object.entries(WAVE_DISCOVERY).map(([id, d]) => {
-    const b = h('button', { type: 'button', class: 'wave-opt', 'aria-pressed': String(id === pick) },
-      h('b', { text: d.label }), h('span', { text: d.hint }));
-    b.addEventListener('click', () => {
-      pick = id;
-      opts.forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
-    });
-    return b;
-  });
-  const form = h('form', {
-    class: 'form',
-    onsubmit: (e) => {
-      e.preventDefault();
-      wave.discovery = pick;
-      save('waveDiscovery', pick);
-      closeModal();
-      startWave();
-    },
-  },
-    h('div', { class: 'field' }, h('div', { class: 'field-label', text: 'Discovery' }),
-      h('div', { class: 'wave-opts', role: 'group', 'aria-label': 'Discovery' }, opts),
-      h('div', { class: 'field-hint', text: 'How much of Surge is songs you haven\'t played yet.' })),
-    h('button', { class: 'btn accent block', type: 'submit', text: 'Play Surge' }));
-  openModal('Surge', form);
-}
-
 // ---------------------------------------------------------------------------
 // Hero
 // ---------------------------------------------------------------------------
 
 function waveHero() {
   const play = h('button', { class: 'btn primary wave-play', id: 'wave-play', onclick: waveToggle });
-  const glyph = h('button', { class: 'wave-glyph', 'aria-label': 'Surge settings', onclick: openWaveSettings }, h('canvas', { 'aria-hidden': 'true' }));
-  const el = h('div', { class: 'hero wave-hero' },
-    h('div', { class: 'hero-kicker', id: 'home-greeting', text: greeting() }),
-    h('h1', { class: 'hero-title' }, h('span', { text: 'Voltage ' }), h('span', { class: 'hl', text: 'Surge' })),
-    h('div', { class: 'hero-actions' }, play,
-      h('button', { class: 'btn square', html: I.settings, 'aria-label': 'Surge settings', onclick: openWaveSettings })),
-    glyph);
-  requestAnimationFrame(() => { renderWaveState(); waveGlyph(glyph.firstChild); });
-  return el;
+  const canvas = h('canvas', { class: 'wave-glyph', 'aria-hidden': 'true' });
+  const hint = h('span', { class: 'surge-hint', role: 'status' });
+  const opts = Object.entries(WAVE_DISCOVERY).map(([id, d]) => h('button', { dataset: { id }, text: d.label, onclick: () => pick(id) }));
+  const show = () => {
+    opts.forEach((o) => o.setAttribute('aria-pressed', String(o.dataset.id === waveDiscovery())));
+    hint.textContent = WAVE_DISCOVERY[waveDiscovery()]?.hint ?? '';
+  };
+  const pick = (id) => {
+    if (id === waveDiscovery()) return;
+    wave.discovery = id;
+    save('waveDiscovery', id);
+    show();
+    if (wave.on) startWave(); // rebuild the mix that's playing
+  };
+  show();
+  requestAnimationFrame(() => { renderWaveState(); waveGlyph(canvas); });
+  return h('section', { class: 'surge', 'aria-label': 'Surge' },
+    canvas,
+    h('h2', { text: 'Surge' }),
+    h('p', { text: 'An endless mix of songs you play and new ones that sound like them' }),
+    h('div', { class: 'surge-row' }, play, h('div', { class: 'segmented', role: 'group', 'aria-label': 'How much new music' }, opts), hint));
 }
 
 function renderWaveState() {
@@ -158,14 +142,14 @@ function renderWaveState() {
   b.replaceChildren(h('span', { html: state === 'busy' ? I.spin : playing ? I.pause : I.playSm }), state === 'pause' ? 'Pause' : 'Play');
 }
 
-/** A dot-matrix sound wave beside the title. Moves slowly, faster while the wave plays; still for reduced motion. */
+/** A dot-matrix sound wave on Surge's panel. Moves slowly, faster while the wave plays; still for reduced motion. */
 function waveGlyph(canvas) {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const still = motionReduced();
   const STEP = 6;
   let visible = true, t = 0, last = 0, speed = 1;
-  const colour = () => getComputedStyle(document.documentElement).getPropertyValue('--color-primary-pale').trim() || '#ffe98a';
+  const colour = () => getComputedStyle(document.documentElement).getPropertyValue('--color-primary').trim() || '#ffd400';
 
   const draw = () => {
     const dpr = Math.min(devicePixelRatio || 1, 2);

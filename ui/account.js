@@ -68,7 +68,7 @@ function updateAccountButton() {
   const btn = $('rail-account');
   if (!btn) return;
   const me = S.account?.me;
-  btn.replaceChildren(me ? avatarEl(me, 'sm') : h('span', { html: I.user }));
+  btn.replaceChildren(me ? avatarEl(me, 'sm') : h('span', { html: I.user }), h('span', { class: 'rail-label', text: me ? me.display_name : 'Sign in' }));
   btn.title = me ? `${me.display_name} (@${me.username})` : 'Sign in';
   btn.setAttribute('aria-label', btn.title);
   const pending = S.friends?.incoming?.length || 0;
@@ -526,13 +526,13 @@ function accountNeedsServer() {
   return h('div', { class: 'empty' },
     h('h2', { text: 'Connect to a Voltage server' }),
     h('div', { text: 'Profiles and friends live on a Voltage server. Add its address in Settings.' }),
-    h('button', { class: 'btn accent', style: 'margin-top:18px', onclick: () => go('settings') }, 'Open Settings'));
+    h('button', { class: 'btn accent', style: 'margin-top:16px', onclick: () => go('settings') }, 'Open Settings'));
 }
 
 function accountSignInPrompt(msg) {
   return h('div', { class: 'empty' },
     h('h2', { text: msg }),
-    h('div', { class: 'form-row center', style: 'margin-top:18px' },
+    h('div', { class: 'form-row center', style: 'margin-top:16px' },
       h('button', { class: 'btn accent', onclick: () => openAuth('signin') }, 'Sign in'),
       h('button', { class: 'btn', onclick: () => openAuth('create') }, 'Create account')));
 }
@@ -593,9 +593,11 @@ function fillFriends() {
       return row(p, t ? h('button', { class: 'icon-btn', html: I.play, 'aria-label': `Listen along with ${p.display_name}`, onclick: (e) => { e.stopPropagation(); listenAlong(p.username, p.now_playing); } }) : null);
     }))));
   }
-  out.push(...section(`All friends · ${friends.length}`, friends.length
-    ? h('div', { class: 'friend-list' }, friends.map((p) => row(p, null)))
-    : h('div', { class: 'empty small', text: 'Add someone by their username to see what they play.' })));
+  // Friends who are listening are already above.
+  const others = friends.filter((f) => !f.now_playing);
+  if (others.length || !friends.length) out.push(...section(listening.length ? 'Not listening' : 'Friends', others.length
+    ? h('div', { class: 'friend-list' }, others.map((p) => row(p, null)))
+    : h('div', { class: 'empty small', text: 'Add someone by their username to see what they play' })));
   if (outgoing.length) {
     out.push(...section('Sent requests', h('div', { class: 'friend-list' }, outgoing.map((p) => row(p, h('button', { class: 'btn small', onclick: act(p.username, false) }, 'Cancel'))))));
   }

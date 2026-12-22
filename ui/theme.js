@@ -16,13 +16,13 @@ const ACCENTS = [
 
 // frame, panel, raised, the rgb that tints fills and borders, then text, muted and faint text.
 const BACKGROUNDS = [
-  { id: 'indigo', name: 'Indigo night', c: ['#08081a', '#12122b', '#1d1d38', '180, 190, 255', '#f5f6fb', '#a9afcf', '#8189ad'] },
-  { id: 'graphite', name: 'Graphite', c: ['#050506', '#17171b', '#212126', '255, 255, 255', '#f4f4f1', '#a9a9a6', '#8c8c86'] },
+  { id: 'indigo', name: 'Charcoal', c: ['#161617', '#1d1d1f', '#2a2a2d', '255, 255, 255', '#ececee', '#aeaeb4', '#919198'] },
+  { id: 'graphite', name: 'Black', c: ['#000000', '#0b0b0c', '#1a1a1c', '255, 255, 255', '#f4f4f1', '#a9a9a6', '#8c8c86'] },
   { id: 'forest', name: 'Forest', c: ['#060c09', '#101a15', '#1a2620', '170, 235, 200', '#f2f7f4', '#a3b8ad', '#7d9488'] },
   { id: 'wine', name: 'Wine', c: ['#10070b', '#1d1016', '#2a1820', '255, 185, 210', '#f8f2f4', '#c0a7b1', '#977f89'] },
 ];
 
-const THEME_DEFAULTS = { accent: '#ffd400', background: 'indigo', coverTint: true, motion: true };
+const THEME_DEFAULTS = { accent: '#ffd400', background: 'indigo', coverTint: false, motion: true };
 
 function loadAppearance() {
   try { return { ...THEME_DEFAULTS, ...JSON.parse(localStorage.getItem(THEME_KEY) || '{}') }; } catch { return { ...THEME_DEFAULTS }; }
@@ -53,7 +53,6 @@ function applyAppearance(a = loadAppearance()) {
   const set = (k, v) => root.style.setProperty(k, v);
   set('--color-primary', `rgb(${rgb.join(', ')})`);
   set('--color-primary-hover', mixWhite(rgb, 0.2));
-  set('--color-primary-pale', mixWhite(rgb, 0.45));
   set('--color-primary-soft', `rgba(${rgb.join(', ')}, 0.14)`);
   // Dark text on light accents, white on dark ones, whichever reads better.
   set('--color-on-primary', luminance(rgb) > 0.18 ? '#121212' : '#ffffff');
@@ -68,7 +67,7 @@ function applyAppearance(a = loadAppearance()) {
   set('--color-text', bg[4]);
   set('--color-text-muted', bg[5]);
   set('--color-text-faint', bg[6]);
-  set('--color-overlay', `color-mix(in srgb, ${bg[2]} 85%, transparent)`);
+  set('--color-overlay', bg[2]);
 
   root.classList.toggle('no-cover-tint', !a.coverTint);
   root.classList.toggle('reduce-motion', !a.motion);
