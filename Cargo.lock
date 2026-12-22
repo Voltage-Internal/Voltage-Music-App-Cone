@@ -5522,7 +5522,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "voltage-player"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",
@@ -5547,7 +5547,7 @@ dependencies = [
 
 [[package]]
 name = "voltage-server"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "anyhow",
  "argon2",
@@ -5568,7 +5568,7 @@ dependencies = [
 
 [[package]]
 name = "voltage-shared"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "serde",
  "serde_json",
