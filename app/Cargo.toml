@@ -21,7 +21,7 @@ symphonia = { version = "0.5", features = ["all"] }
 # Local library: tag reading and directory walking.
 lofty = "0.22"
 walkdir = "2"
-dirs = "6"
+dirs = "7"
 
 # YouTube Music catalogue (GPL-3.0, which is why this crate is GPL-3.0 too) and stream downloads.
 rustypipe = "0.11.4"
