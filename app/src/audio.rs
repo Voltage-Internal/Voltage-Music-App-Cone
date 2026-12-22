@@ -225,7 +225,7 @@ impl Engine {
             AudioCmd::SetVolume(v) => {
                 self.volume = v.clamp(0.0, 1.0);
                 if let Some(sink) = &self.sink {
-                    sink.set_volume(self.volume);
+                    sink.set_volume(gain(self.volume));
                 }
             }
             AudioCmd::SetRepeat(r) => self.repeat = r,
@@ -294,7 +294,7 @@ impl Engine {
                     }
                 };
                 self.duration = source.total_duration();
-                sink.set_volume(self.volume);
+                sink.set_volume(gain(self.volume));
                 sink.append(source);
                 self.sink = Some(sink);
                 self.stream_buf = buf;
@@ -509,5 +509,26 @@ fn first_stream(id: &str, resolver: &Arc<Resolver>) -> Result<Arc<StreamBuffer>,
             return Err("This song took too long to start. Check your connection.".into());
         }
         thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// Signal level for a slider position from 0 to 1. Ears barely notice changes near full level, so
+/// a straight line would sound nearly full from halfway up; a cube spreads the change evenly. The
+/// top is half the raw level (-6 dB): songs arrive mastered close to the limit, and streaming apps
+/// usually turn them down. `soundcloud.js` uses the same curve.
+fn gain(slider: f32) -> f32 {
+    0.5 * slider.powi(3)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gain;
+
+    #[test]
+    fn slider_is_quiet_low_down_and_never_full_level() {
+        assert_eq!(gain(0.0), 0.0);
+        assert_eq!(gain(1.0), 0.5);
+        assert!((gain(0.5) - 0.0625).abs() < 1e-6);
+        assert!((1..=100).all(|i| gain(i as f32 / 100.0) > gain((i - 1) as f32 / 100.0)));
     }
 }

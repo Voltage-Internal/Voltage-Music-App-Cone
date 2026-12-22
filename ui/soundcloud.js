@@ -9,6 +9,9 @@ const SC_ORIGIN = 'https://w.soundcloud.com';
 const SC_EVENTS = ['ready', 'play', 'pause', 'finish', 'playProgress', 'error'];
 const sc = { on: false, frame: null, hello: 0, playing: false, loading: false, pos: 0, dur: 0, key: null, error: null, volume: 80 };
 
+/** The widget's level (0-100) for a slider position, on the same curve as gain() in audio.rs. */
+const scLevel = (v) => (v > 0 ? Math.max(1, Math.round(50 * (v / 100) ** 3)) : 0);
+
 const isSoundCloudLink = (text) => /^\s*https?:\/\/(www\.|m\.|on\.)?soundcloud\.com\/\S+/i.test(text);
 
 function scPost(method, value) {
@@ -32,7 +35,7 @@ window.addEventListener('message', (e) => {
     case 'ready':
       clearInterval(sc.hello);
       SC_EVENTS.slice(1).forEach((ev) => scPost('addEventListener', ev));
-      scPost('setVolume', sc.volume);
+      scPost('setVolume', scLevel(sc.volume));
       scPost('play');
       break;
     case 'play':
@@ -117,7 +120,7 @@ function scInvoke(cmd, args) {
     case 'seek': scPost('seekTo', args.ms); sc.pos = args.ms; return Promise.resolve();
     case 'set_volume':
       sc.volume = Math.round(args.volume * 100);
-      scPost('setVolume', sc.volume);
+      scPost('setVolume', scLevel(sc.volume));
       return TAURI.core.invoke(cmd, args);
     case 'stop': scStop(); return TAURI.core.invoke(cmd, args);
     case 'set_repeat': return Promise.resolve();
