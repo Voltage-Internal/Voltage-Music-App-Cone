@@ -129,6 +129,12 @@ pub struct LoginRequest {
     pub password: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PasswordChange {
+    pub current: String,
+    pub new: String,
+}
+
 /// Fields left out stay unchanged.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ProfileUpdate {

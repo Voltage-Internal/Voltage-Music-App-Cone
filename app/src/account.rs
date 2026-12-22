@@ -12,7 +12,7 @@ use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use voltage_shared::{
-    ApiError, FriendsList, LoginRequest, NowPlayingTrack, NowPlayingUpdate, Profile, ProfileUpdate, RegisterRequest,
+    ApiError, FriendsList, LoginRequest, NowPlayingTrack, NowPlayingUpdate, PasswordChange, Profile, ProfileUpdate, RegisterRequest,
     Session, LibraryDoc, LibraryPut};
 
 const KEYRING_SERVICE: &str = "VoltagePlayer";
@@ -23,10 +23,29 @@ const KEYRING_USER: &str = "session";
 /// Without it, the user enters a server address in the app. Release builds get it from a CI secret.
 pub const DEFAULT_SERVER: Option<&str> = option_env!("VOLTAGE_SERVER_URL");
 
+/// A session token and the server that issued it, the only one it's ever sent to.
+#[derive(Clone)]
+struct Token {
+    value: String,
+    /// `None` for a sign-in saved before 0.4.6; it then belongs to the first server it's used with.
+    server: Option<String>,
+}
+
+impl Token {
+    /// Saved as "<token> <server>", or just the token by versions before 0.4.6.
+    fn parse(saved: &str) -> Option<Self> {
+        let (value, server) = match saved.split_once(' ') {
+            Some((v, s)) => (v, Some(s.to_string())),
+            None => (saved, None),
+        };
+        (value.len() == 43).then(|| Self { value: value.to_string(), server })
+    }
+}
+
 pub struct Account {
     http: reqwest::Client,
     server: Mutex<Option<String>>,
-    token: Mutex<Option<String>>,
+    token: Mutex<Option<Token>>,
     /// Avatars and banners by file name. Names are random per upload, so entries never go stale.
     images: Mutex<HashMap<String, (Vec<u8>, String)>>,
     /// Whether the token is saved to Windows Credential Manager. Off in tests, so they never
@@ -48,7 +67,7 @@ pub enum LibrarySave {
 
 impl Account {
     pub fn new() -> Self {
-        let token = keyring().and_then(|e| e.get_password().ok()).filter(|t| t.len() == 43);
+        let token = keyring().and_then(|e| e.get_password().ok()).and_then(|t| Token::parse(&t));
         Self::build(token, true)
     }
 
@@ -65,7 +84,7 @@ impl Account {
             .map(str::to_string)
     }
 
-    fn build(token: Option<String>, persist: bool) -> Self {
+    fn build(token: Option<Token>, persist: bool) -> Self {
         let default = Self::default_server(persist);
         Self {
             http: reqwest::Client::builder()
@@ -104,22 +123,32 @@ impl Account {
         self.server().ok_or_else(|| "Add your Voltage server's address in Settings first.".into())
     }
 
-    fn token(&self) -> Option<String> {
-        self.token.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    /// The session token for `server`, or `None` when signed out or signed in to a different one.
+    fn token_for(&self, server: &str) -> Option<String> {
+        let token = self.token.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+        match token.server {
+            Some(s) => (s == server).then_some(token.value),
+            None => {
+                self.store_token(Some((&token.value, server)));
+                Some(token.value)
+            }
+        }
     }
 
     pub fn signed_in(&self) -> bool {
-        self.token().is_some()
+        self.server().is_some_and(|s| self.token_for(&s).is_some())
     }
 
-    fn store_token(&self, token: Option<&str>) {
-        *self.token.lock().unwrap_or_else(|e| e.into_inner()) = token.map(str::to_string);
+    /// Saves a token with the server that issued it, or forgets the current one.
+    fn store_token(&self, token: Option<(&str, &str)>) {
+        *self.token.lock().unwrap_or_else(|e| e.into_inner()) =
+            token.map(|(t, server)| Token { value: t.to_string(), server: Some(server.to_string()) });
         if !self.persist {
             return;
         }
         if let Some(entry) = keyring() {
             let _ = match token {
-                Some(t) => entry.set_password(t),
+                Some((t, server)) => entry.set_password(&format!("{t} {server}")),
                 None => entry.delete_credential(),
             };
         }
@@ -135,9 +164,13 @@ impl Account {
     }
 
     async fn send(&self, method: Method, path: &str, body: Body, auth: bool) -> Result<reqwest::Response, String> {
-        let mut req = self.http.request(method, format!("{}/api{path}", self.base()?));
+        self.send_to(&self.base()?, method, path, body, auth).await
+    }
+
+    async fn send_to(&self, server: &str, method: Method, path: &str, body: Body, auth: bool) -> Result<reqwest::Response, String> {
+        let mut req = self.http.request(method, format!("{server}/api{path}"));
         if auth {
-            let token = self.token().ok_or("You're signed out.")?;
+            let token = self.token_for(server).ok_or("You're signed out.")?;
             req = req.bearer_auth(token);
         }
         req = match body {
@@ -162,23 +195,29 @@ impl Account {
     }
 
     async fn json<T: DeserializeOwned>(&self, method: Method, path: &str, body: Body, auth: bool) -> Result<T, String> {
-        self.send(method, path, body, auth)
-            .await?
-            .json::<T>()
-            .await
-            .map_err(|_| "The server sent something this version of Voltage doesn't understand.".into())
+        read_json(self.send(method, path, body, auth).await?).await
     }
 
     pub async fn register(&self, req: RegisterRequest) -> Result<Profile, String> {
-        let s: Session = self.json(Method::POST, "/auth/register", Body::json(&req), false).await?;
-        self.store_token(Some(&s.token));
-        Ok(s.profile)
+        self.start_session("/auth/register", Body::json(&req)).await
     }
 
     pub async fn login(&self, req: LoginRequest) -> Result<Profile, String> {
-        let s: Session = self.json(Method::POST, "/auth/login", Body::json(&req), false).await?;
-        self.store_token(Some(&s.token));
+        self.start_session("/auth/login", Body::json(&req)).await
+    }
+
+    /// Signs in or up, and saves the token with the server that answered.
+    async fn start_session(&self, path: &str, body: Body) -> Result<Profile, String> {
+        let server = self.base()?;
+        let resp = self.send_to(&server, Method::POST, path, body, false).await?;
+        let s: Session = read_json(resp).await?;
+        self.store_token(Some((&s.token, &server)));
         Ok(s.profile)
+    }
+
+    /// Changes the password; the server signs out every other device.
+    pub async fn change_password(&self, req: PasswordChange) -> Result<(), String> {
+        self.send(Method::POST, "/me/password", Body::json(&req), true).await.map(drop)
     }
 
     pub async fn logout(&self) {
@@ -242,23 +281,21 @@ impl Account {
     /// Saves your library on top of `base_version`. A conflict (another device saved first) isn't
     /// an error: it comes back with the current library so the caller can merge and retry.
     pub async fn save_library(&self, base_version: i64, data: serde_json::Value) -> Result<LibrarySave, String> {
-        let token = self.token().ok_or("You're signed out.")?;
+        let server = self.base()?;
+        let token = self.token_for(&server).ok_or("You're signed out.")?;
         let resp = self
             .http
-            .put(format!("{}/api/me/library", self.base()?))
+            .put(format!("{server}/api/me/library"))
             .bearer_auth(token)
             .json(&LibraryPut { base_version, data })
             .send()
             .await
             .map_err(|e| self.net_error(e))?;
         let status = resp.status();
-        let doc = |r: reqwest::Response| async move {
-            r.json::<LibraryDoc>().await.map_err(|_| "The server sent something this version of Voltage doesn't understand.".to_string())
-        };
         if status.is_success() {
-            Ok(LibrarySave::Saved { version: doc(resp).await?.version })
+            Ok(LibrarySave::Saved { version: read_json::<LibraryDoc>(resp).await?.version })
         } else if status == StatusCode::CONFLICT {
-            Ok(LibrarySave::Conflict { current: doc(resp).await? })
+            Ok(LibrarySave::Conflict { current: read_json(resp).await? })
         } else {
             if status == StatusCode::UNAUTHORIZED {
                 self.store_token(None);
@@ -306,6 +343,10 @@ impl Account {
         }
         Some((bytes, mime))
     }
+}
+
+async fn read_json<T: DeserializeOwned>(resp: reqwest::Response) -> Result<T, String> {
+    resp.json().await.map_err(|_| "The server sent something this version of Voltage doesn't understand.".into())
 }
 
 enum Body {
@@ -384,11 +425,39 @@ mod tests {
         assert!(!alice.signed_in());
         assert!(alice.me().await.unwrap().is_none());
 
+        // Changing the password keeps this sign-in, and a wrong one doesn't end it.
+        let pw = |c: &str| PasswordChange { current: c.into(), new: "battery staple".into() };
+        assert_eq!(bob.change_password(pw("nope nope")).await.unwrap_err(), "That isn't your current password.");
+        bob.change_password(pw("correct horse")).await.unwrap();
+        assert!(bob.me().await.unwrap().is_some());
+
+        // The token goes only to the server that issued it, and works again on return.
+        bob.set_server("http://127.0.0.1:9").unwrap();
+        assert!(!bob.signed_in());
+        assert!(bob.me().await.unwrap().is_none(), "no request, so no connection error");
+        bob.set_server(&server).unwrap();
+        assert!(bob.me().await.unwrap().is_some());
+
         let lost = Account::ephemeral();
         lost.set_server("http://127.0.0.1:9").unwrap();
         let err = lost.login(LoginRequest { username: "x".into(), password: "y".into() }).await.unwrap_err();
         assert!(err.contains("Can't reach the Voltage server"), "{err}");
         assert!(lost.set_server("ftp://example.com").is_err());
         assert!(lost.set_server("not a url").is_err());
+    }
+
+    #[test]
+    fn saved_sign_ins_keep_their_server() {
+        let t = "a".repeat(43);
+        let new = Token::parse(&format!("{t} https://a.example")).unwrap();
+        assert_eq!((new.value.as_str(), new.server.as_deref()), (t.as_str(), Some("https://a.example")));
+        assert!(Token::parse("short").is_none());
+
+        // From before 0.4.6: belongs to the first server it's used with, and no other.
+        let acct = Account::build(Token::parse(&t), false);
+        acct.set_server("https://a.example").unwrap();
+        assert!(acct.signed_in());
+        acct.set_server("https://b.example").unwrap();
+        assert!(!acct.signed_in());
     }
 }

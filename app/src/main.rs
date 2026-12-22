@@ -24,7 +24,7 @@ use library::{ArtSource, Library, Lyrics};
 use serde::Deserialize;
 use tauri::http::{Response, StatusCode};
 use tauri::{Emitter, Manager, State};
-use voltage_shared::{FriendsList, LoginRequest, NowPlayingTrack, Profile, ProfileUpdate, RegisterRequest};
+use voltage_shared::{FriendsList, LoginRequest, NowPlayingTrack, PasswordChange, Profile, ProfileUpdate, RegisterRequest};
 use yt::{AlbumDetail, ArtistDetail, Catalogue, Home, Resolver, SearchResults};
 
 /// Album id -> where its cover lives. Filled by each scan, read by the `voltage://` protocol.
@@ -237,6 +237,11 @@ async fn account_upload(acct: Acct<'_>, slot: String, data: String) -> Result<Pr
 }
 
 #[tauri::command]
+async fn account_change_password(acct: Acct<'_>, current: String, new: String) -> Result<(), String> {
+    acct.change_password(PasswordChange { current, new }).await
+}
+
+#[tauri::command]
 async fn account_profile(acct: Acct<'_>, username: String) -> Result<Profile, String> {
     acct.profile(&username).await
 }
@@ -429,12 +434,12 @@ fn main() {
             std::thread::spawn(move || {
                 let response = source
                     .and_then(|s| library::read_art(&s))
-                    .map(|(bytes, mime)| {
+                    .and_then(|(bytes, mime)| {
                         Response::builder()
                             .header("Content-Type", mime)
                             .header("Cache-Control", "max-age=86400")
                             .body(Cow::Owned(bytes))
-                            .expect("art response")
+                            .ok()
                     })
                     .unwrap_or_else(not_found);
                 responder.respond(response);
@@ -481,6 +486,7 @@ fn main() {
             account_logout,
             account_update,
             account_upload,
+            account_change_password,
             account_profile,
             account_friends,
             account_friend,

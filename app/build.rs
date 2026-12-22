@@ -29,6 +29,7 @@ fn main() {
             "account_logout",
             "account_update",
             "account_upload",
+            "account_change_password",
             "account_profile",
             "account_friends",
             "account_friend",

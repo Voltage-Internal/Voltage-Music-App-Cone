@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use lofty::file::{AudioFile, TaggedFileExt};
-use lofty::picture::PictureType;
+use lofty::picture::{MimeType, PictureType};
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey, Tag};
 use serde::Serialize;
@@ -172,8 +172,10 @@ pub fn read_art(source: &ArtSource) -> Option<(Vec<u8>, String)> {
                 .iter()
                 .find(|p| p.pic_type() == PictureType::CoverFront)
                 .or_else(|| tag.pictures().first())?;
+            // A type lofty doesn't know is free text from the file, and may not be valid in a header.
             let mime = pic
                 .mime_type()
+                .filter(|m| !matches!(m, MimeType::Unknown(_)))
                 .map(|m| m.as_str().to_string())
                 .unwrap_or_else(|| "image/jpeg".into());
             Some((pic.data().to_vec(), mime))
@@ -295,4 +297,26 @@ fn album_key(artist: &str, album: &str) -> String {
         h = h.wrapping_mul(0x100000001b3);
     }
     format!("{h:016x}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cover whose type isn't valid in an HTTP header used to crash the app.
+    #[test]
+    fn odd_cover_types_become_jpeg() {
+        let tag = {
+            let body = [b"\0image/x\ny\0\x03\0".as_slice(), b"\x89PNG\r\n\x1a\nxxxx"].concat();
+            let frame = [b"APIC".as_slice(), &(body.len() as u32).to_be_bytes(), &[0, 0], &body].concat();
+            [b"ID3\x03\0\0\0\0\0".as_slice(), &[frame.len() as u8], &frame].concat()
+        };
+        // One second of silent 128 kbps MP3 frames.
+        let mut mpeg = vec![0u8; 417];
+        mpeg[..4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp3");
+        fs::write(&path, [tag, mpeg.repeat(38)].concat()).unwrap();
+        assert_eq!(read_art(&ArtSource::Embedded(path)).unwrap().1, "image/jpeg");
+    }
 }

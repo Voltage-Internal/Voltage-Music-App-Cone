@@ -11,7 +11,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use voltage_shared::{
     limits, valid_email, valid_username, FriendsList, LibraryDoc, LibraryPut, LoginRequest, NowPlaying, NowPlayingUpdate,
-    Profile, ProfileUpdate, RegisterRequest, Session,
+    PasswordChange, Profile, ProfileUpdate, RegisterRequest, Session,
 };
 
 use crate::auth::{self, Authed, MaybeAuthed};
@@ -27,6 +27,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/login", post(login))
         .route("/auth/logout", post(logout))
         .route("/me", get(me).patch(update_me))
+        .route("/me/password", post(change_password))
         .route("/me/avatar", put(upload_avatar).layer(DefaultBodyLimit::max(limits::AVATAR_BYTES_MAX + 1)))
         .route("/me/banner", put(upload_banner).layer(DefaultBodyLimit::max(limits::BANNER_BYTES_MAX + 1)))
         .route("/me/now-playing", put(now_playing))
@@ -183,6 +184,10 @@ async fn login(
         return Err(ApiErr::too_many());
     }
     let username = req.username.trim().to_lowercase();
+    // No account has such a name, and the limiter below would keep it in memory whatever its size.
+    if !valid_username(&username) {
+        return Err(ApiErr::new(StatusCode::UNAUTHORIZED, "Wrong username or password."));
+    }
     // Ten wrong passwords pause that account for 15 minutes from that address only, so a typo or
     // a stranger guessing can't lock the owner out. A hundred an hour from all addresses pauses
     // the account everywhere, which stops guessing spread across many addresses.
@@ -256,6 +261,23 @@ async fn update_me(State(st): State<AppState>, a: Authed, Json(up): Json<Profile
         })
         .await?;
     Ok(Json(p))
+}
+
+/// Changes the password and signs out every other device.
+async fn change_password(State(st): State<AppState>, a: Authed, Json(req): Json<PasswordChange>) -> Result<StatusCode, ApiErr> {
+    if !st.limiter.allow(&format!("password:{}", a.user_id), 10, Duration::from_secs(900)) {
+        return Err(ApiErr::too_many());
+    }
+    check_password(&req.new)?;
+    let id = a.user_id;
+    let old = st.db.call(move |c| db::password_hash_by_id(c, id)).await?;
+    // Not a 401: the app takes that as "this session has ended".
+    if req.current.len() > limits::PASSWORD_MAX || !auth::verify_password(req.current, Some(old)).await {
+        return Err(ApiErr::bad("That isn't your current password."));
+    }
+    let hash = auth::hash_password(req.new).await?;
+    st.db.call(move |c| db::change_password(c, id, &hash, &a.token_hash)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn upload(st: AppState, a: Authed, body: Bytes, slot: ImageSlot, max: usize) -> Result<Json<Profile>, ApiErr> {

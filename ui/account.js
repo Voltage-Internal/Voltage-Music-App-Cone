@@ -297,6 +297,35 @@ function openAuth(mode = 'signin', { locked = false } = {}) {
   openModal(mode === 'signin' ? 'Sign in to Voltage' : 'Create your account', form, { locked });
 }
 
+function openChangePassword() {
+  const current = h('input', { type: 'password', autocomplete: 'current-password', maxlength: '128' });
+  const next = h('input', { type: 'password', autocomplete: 'new-password', maxlength: '128' });
+  const err = h('div', { class: 'form-error', role: 'alert' });
+  const submit = h('button', { class: 'btn accent block', type: 'submit', text: 'Change password' });
+  const form = h('form', {
+    class: 'form',
+    onsubmit: async (e) => {
+      e.preventDefault();
+      err.textContent = '';
+      if (next.value.length < 8) { err.textContent = 'Use at least 8 characters for your password.'; return; }
+      submit.disabled = true;
+      try {
+        await invoke('account_change_password', { current: current.value, new: next.value });
+        closeModal();
+        toast('Password changed. Your other devices are signed out.');
+      } catch (e2) {
+        err.textContent = String(e2.message || e2);
+        submit.disabled = false;
+      }
+    },
+  },
+    field('Current password', current),
+    field('New password', next, 'At least 8 characters.'),
+    err,
+    submit);
+  openModal('Change password', form);
+}
+
 async function signOut() {
   sendPresenceClear();
   await invoke('account_logout').catch(() => {});
@@ -586,6 +615,7 @@ function accountSettingsCard() {
       ? h('div', { class: 'account-row' }, avatarEl(me, 'md'),
           h('div', { class: 'friend-text' }, h('div', { class: 'track-title', text: me.display_name }), h('div', { class: 'track-artist', text: `@${me.username}` })),
           h('button', { class: 'btn', onclick: () => openProfile() }, 'View profile'),
+          h('button', { class: 'btn', onclick: openChangePassword }, 'Change password'),
           h('button', { class: 'btn', onclick: signOut }, 'Sign out'))
       : h('div', { class: 'form-row' },
           h('button', { class: 'btn accent', onclick: () => openAuth('signin') }, 'Sign in'),
@@ -602,7 +632,8 @@ function accountSettingsCard() {
           try {
             await invoke('account_set_server', { url: server.value });
             save('server', server.value.trim());
-            [S.account.server] = await invoke('account_server');
+            [S.account.server, S.account.hasSession] = await invoke('account_server');
+            S.friends = null;
             S.account.me = S.account.server ? await invoke('account_me').catch(() => null) : null;
             updateAccountButton();
             toast('Server saved');

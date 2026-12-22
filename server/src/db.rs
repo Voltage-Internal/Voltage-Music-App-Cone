@@ -165,6 +165,19 @@ pub fn password_hash(c: &Connection, username: &str) -> Result<Option<(i64, Stri
         .optional()?)
 }
 
+pub fn password_hash_by_id(c: &Connection, id: i64) -> Result<String, ApiErr> {
+    Ok(c.query_row("SELECT password_hash FROM users WHERE id = ?1", [id], |r| r.get(0))?)
+}
+
+/// Sets a new password and signs out every session except `keep`.
+pub fn change_password(c: &mut Connection, id: i64, hash: &str, keep: &[u8]) -> Result<(), ApiErr> {
+    let tx = c.transaction()?;
+    tx.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", params![hash, id])?;
+    tx.execute("DELETE FROM sessions WHERE user_id = ?1 AND token_hash <> ?2", params![id, keep])?;
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn create_session(c: &Connection, token_hash: &[u8], user_id: i64) -> Result<(), ApiErr> {
     let t = now();
     c.execute(

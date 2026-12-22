@@ -37,6 +37,7 @@
     "allow-account-logout",
     "allow-account-update",
     "allow-account-upload",
+    "allow-account-change-password",
     "allow-account-profile",
     "allow-account-friends",
     "allow-account-friend",

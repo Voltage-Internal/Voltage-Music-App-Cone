@@ -275,3 +275,52 @@ async fn library_saves_per_account_and_detects_conflicts() {
     let r = put(&bob.token, 0, huge).await.unwrap();
     assert!(r.status() == StatusCode::PAYLOAD_TOO_LARGE, "got {}", r.status());
 }
+
+/// RUSTSEC-2026-0650: nested "RawValue" keys got past serde_json's depth limit and overflowed the
+/// stack, which ends the whole process.
+#[tokio::test]
+async fn deeply_nested_library_is_refused() {
+    let s = Server::start().await;
+    let alice = s.register("alice").await;
+    let mut nested = "1".to_string();
+    for _ in 0..50 {
+        let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120)).replace('\\', "\\u005c").replace('"', "\\u0022");
+        nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+    }
+    let body = format!(r#"{{"base_version":0,"data":{{"x":{nested}}}}}"#);
+    let r = s.http.put(s.url("/me/library")).bearer_auth(&alice.token).header("content-type", "application/json").body(body).send().await.unwrap();
+    assert!(r.status().is_client_error(), "got {}", r.status());
+    assert_eq!(s.get("/health", None).await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn changing_the_password_signs_out_other_devices() {
+    let s = Server::start().await;
+    let here = s.register("alice").await;
+    let login = |pw: &'static str| s.http.post(s.url("/auth/login")).json(&json!({ "username": "alice", "password": pw })).send();
+    let there: Session = login("correct horse").await.unwrap().json().await.unwrap();
+    let change = |current: &'static str, new: &'static str| {
+        s.http.post(s.url("/me/password")).bearer_auth(&here.token).json(&json!({ "current": current, "new": new })).send()
+    };
+
+    // A wrong current password or a short new one changes nothing.
+    assert_eq!(change("wrong wrong", "battery staple").await.unwrap().status(), StatusCode::BAD_REQUEST);
+    assert_eq!(change("correct horse", "short").await.unwrap().status(), StatusCode::BAD_REQUEST);
+    assert_eq!(s.get("/me", Some(&there.token)).await.status(), StatusCode::OK);
+
+    assert_eq!(change("correct horse", "battery staple").await.unwrap().status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.get("/me", Some(&here.token)).await.status(), StatusCode::OK);
+    assert_eq!(s.get("/me", Some(&there.token)).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(login("correct horse").await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(login("battery staple").await.unwrap().status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn oversized_usernames_are_never_remembered() {
+    let s = Server::start().await;
+    // Past the ten-failure limit: these aren't counted per name, so the answer stays 401.
+    for _ in 0..12 {
+        let r = s.http.post(s.url("/auth/login")).json(&json!({ "username": "x".repeat(60_000), "password": "guess guess" })).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    }
+}

@@ -153,6 +153,7 @@ Nothing here we need to say`;
     account_register: async ({ username, displayName }) => { await wait(400); if (acct.people[username]) throw new Error('That username is taken.'); return signIn(username, displayName); },
     account_logout: () => { acct.me = null; },
     account_update: async ({ update }) => { await wait(200); Object.assign(acct.me, update); return acct.me; },
+    account_change_password: async ({ current }) => { await wait(300); if (current.length < 8) throw new Error("That isn't your current password."); },
     account_upload: async () => { await wait(300); return acct.me; },
     account_profile: async ({ username }) => {
       await wait(250);

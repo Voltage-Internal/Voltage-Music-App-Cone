@@ -29,7 +29,7 @@ function notePlaylistDeleted(id) {
   save('libRemoved', libRemoved());
 }
 
-/** This PC's library, in the shape the server stores. */
+/** This PC's library, in the shape the server stores (see forServer for what isn't sent). */
 function localLibrary() {
   return {
     liked: [...S.liked.values()].map((t) => ({ t, at: likedAt()[t.key] || 0 })),
@@ -37,6 +37,29 @@ function localLibrary() {
     recent: S.recent.map((r) => ({ ...r, at: r.at || 0 })),
     removed: { ...libRemoved() },
   };
+}
+
+const isLocalSong = (t) => t?.kind === 'local';
+
+/** What's saved to the account: everything but songs from this PC's own files, whose keys are file paths. */
+function forServer(lib) {
+  return {
+    liked: lib.liked.filter((x) => !isLocalSong(x.t)),
+    playlists: lib.playlists.map((p) => ({ ...p, tracks: p.tracks.filter((t) => !isLocalSong(t)) })),
+    recent: lib.recent.filter((r) => !isLocalRecent(r)),
+    removed: Object.fromEntries(Object.entries(lib.removed).filter(([k]) => /^(pl|like:yt|like:sc):/.test(k))),
+  };
+}
+const isLocalRecent = (r) => isLocalSong(r.song) || String(r.ref).startsWith('local:');
+
+/** Puts this PC's own files back where they were in a playlist that came from the server. */
+function withLocalSongs(p, mine) {
+  if (!mine || p === mine) return p;
+  const tracks = [...p.tracks];
+  mine.tracks.forEach((t, i) => {
+    if (isLocalSong(t) && !tracks.some((x) => x.key === t.key)) tracks.splice(i, 0, t);
+  });
+  return { ...p, tracks };
 }
 
 /** Combines two libraries item by item; the later change to each item wins. */
@@ -61,11 +84,14 @@ function mergeLibraries(a, b) {
   const order = new Map((b?.playlists || []).map((p, i) => [p.id, i]));
   const playlists = newest([a?.playlists || [], b?.playlists || []], (p) => p.id, (p) => p.updatedAt || 0)
     .filter((p) => !((removed[`pl:${p.id}`] || 0) > (p.updatedAt || 0)))
-    .sort((x, y) => (order.get(x.id) ?? -1) - (order.get(y.id) ?? -1));
+    .sort((x, y) => (order.get(x.id) ?? -1) - (order.get(y.id) ?? -1))
+    .map((p) => withLocalSongs(p, b?.playlists?.find((x) => x.id === p.id)));
   const recent = newest([a?.recent || [], b?.recent || []], (r) => r.ref, (r) => r.at || 0)
-    .sort((x, y) => (y.at || 0) - (x.at || 0))
-    .slice(0, 20);
-  return { liked, playlists, recent, removed };
+    .sort((x, y) => (y.at || 0) - (x.at || 0));
+  // 20 of each: counting local plays against the shared list would make two PCs keep undoing each other.
+  const shared = new Set(recent.filter((r) => !isLocalRecent(r)).slice(0, 20));
+  const own = new Set(recent.filter(isLocalRecent).slice(0, 20));
+  return { liked, playlists, recent: recent.filter((r) => shared.has(r) || own.has(r)), removed };
 }
 
 /** Replaces this PC's library with `lib` and redraws what shows it. */
@@ -89,7 +115,7 @@ const sameLibrary = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * Called on sign-in and at startup. A library left on this PC by a different account is set
- * aside (it's saved with that account); one from this account, or from before accounts saved
+ * aside, on this PC as well since its local songs aren't saved with the account; one from this account, or from before accounts saved
  * libraries, is merged in.
  */
 async function syncLibrary() {
@@ -98,12 +124,16 @@ async function syncLibrary() {
   try {
     const doc = await invoke('account_library');
     const owner = load('libOwner', null);
-    const local = owner && owner !== me.username ? { liked: [], playlists: [], recent: [], removed: {} } : localLibrary();
+    let local = localLibrary();
+    if (owner && owner !== me.username) {
+      save(`libAside.${owner}`, local);
+      local = load(`libAside.${me.username}`, { liked: [], playlists: [], recent: [], removed: {} });
+    }
     const merged = mergeLibraries(doc.data, local);
     save('libOwner', me.username);
     save('libVersion', doc.version);
     if (!sameLibrary(merged, localLibrary())) applyLibrary(merged);
-    if (!doc.data || !sameLibrary(merged, doc.data)) await pushLibrary();
+    if (!doc.data || !sameLibrary(forServer(merged), doc.data)) await pushLibrary();
   } catch (e) {
     console.warn('library sync:', e);
   }
@@ -123,7 +153,7 @@ async function pushLibrary() {
   try {
     let data = localLibrary();
     for (let attempt = 0; attempt < 3; attempt++) {
-      const res = await invoke('account_save_library', { baseVersion: load('libVersion', 0), data });
+      const res = await invoke('account_save_library', { baseVersion: load('libVersion', 0), data: forServer(data) });
       if (res.result === 'saved') { save('libVersion', res.version); break; }
       // Another device saved first: merge its library in and try again on top of it.
       save('libVersion', res.current.version);

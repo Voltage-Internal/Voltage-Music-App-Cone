@@ -1,6 +1,6 @@
 # Voltage Player Privacy Policy
 
-Last updated: 2 December 2026
+Last updated: 22 December 2026
 
 This policy explains what personal data Voltage Player and the Voltage account service handle, why, who else receives it, and the rights you have over it. "Voltage", "we" and "us" mean the volunteer project that makes Voltage Player. Our contact details are in section 13.
 
@@ -26,6 +26,7 @@ If you create an account, the Voltage server stores:
 | Display name, bio, accent colour, profile picture and banner | To show your profile. All optional except the display name |
 | Friends, and friend requests you send or receive | To run the friends feature |
 | What you're playing now (the song's ID, title, artist, cover image link, position and whether it's paused) | To show your friends, and to let them listen along. It is cleared when you stop playing, and hidden after 15 minutes without an update |
+| Your library: liked songs, playlists, recent plays, and which of these you removed, with when each changed | To keep them the same on every device you sign in on. From version 0.4.6, songs from your own files are left out and stay on your device. Earlier versions included them with their file path, which is removed the next time a newer version syncs |
 | Sign-in sessions, stored only as a hash, with when each was created and last used | To keep you signed in. Sessions unused for 90 days stop working |
 | When your account was created | To run the service |
 
@@ -72,7 +73,7 @@ Our server is in the EU. If you use Voltage from outside the EU, your data trave
 
 ## 9. How long we keep data
 
-- Account and profile data: until you delete your account.
+- Account, profile and library data: until you delete your account.
 - Sign-in sessions: until you sign out, or 90 days after they were last used.
 - Now playing: cleared when you stop playing, and hidden after 15 minutes without an update.
 - Friend connections: until either person removes them, or an account is deleted.
